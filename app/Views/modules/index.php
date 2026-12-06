@@ -1,0 +1,8 @@
+<?= $this->extend('layouts/main') ?>
+<?= $this->section('content') ?>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4"><div><h2 class="section-title mb-1"><?= esc($label) ?></h2><div class="muted small">Table : <?= esc($table) ?> · 200 enregistrements maximum affichés</div></div><a class="btn btn-primary" href="<?= site_url('modules/'.$slug.'/nouveau') ?>"><i class="bi bi-plus-lg me-1"></i>Ajouter</a></div>
+<div class="panel p-3"><div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><?php if($rows): foreach(array_keys($rows[0]) as $col): if(in_array($col,['password_hash','sha256','file_path'])) continue; ?><th><?= esc(str_replace('_',' ',$col)) ?></th><?php endforeach; ?><th class="text-end">Actions</th><?php endif ?></tr></thead><tbody>
+<?php foreach($rows as $row): ?><tr><?php foreach($row as $col=>$value): if(in_array($col,['password_hash','sha256','file_path'])) continue; ?><td><?= esc(is_array($value)?json_encode($value):mb_strimwidth((string)$value,0,90,'…')) ?></td><?php endforeach ?><td class="text-end text-nowrap"><a class="btn btn-sm btn-outline-primary" href="<?= site_url('modules/'.$slug.'/'.$row['id'].'/modifier') ?>"><i class="bi bi-pencil"></i></a><form class="d-inline" method="post" action="<?= site_url('modules/'.$slug.'/'.$row['id'].'/supprimer') ?>" onsubmit="return confirm('Supprimer cet enregistrement ?')"><?= csrf_field() ?><button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button></form></td></tr><?php endforeach ?>
+<?php if(!$rows): ?><tr><td colspan="8" class="text-center muted py-5">Aucun enregistrement pour le moment.</td></tr><?php endif ?>
+</tbody></table></div></div>
+<?= $this->endSection() ?>

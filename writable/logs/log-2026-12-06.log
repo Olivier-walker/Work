@@ -1,0 +1,92 @@
+ERROR - 2026-12-06 15:56:03 --> Error connecting to the database: mysqli_sql_exception: No such file or directory in /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MySQLi/Connection.php:201
+Stack trace:
+#0 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MySQLi/Connection.php(201): mysqli->real_connect()
+#1 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(555): CodeIgniter\Database\MySQLi\Connection->connect()
+#2 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(795): CodeIgniter\Database\BaseConnection->initialize()
+#3 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1706): CodeIgniter\Database\BaseConnection->query()
+#4 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1726): CodeIgniter\Database\BaseConnection->listTables()
+#5 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(821): CodeIgniter\Database\BaseConnection->tableExists()
+#6 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(173): CodeIgniter\Database\MigrationRunner->ensureTable()
+#7 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(89): CodeIgniter\Database\MigrationRunner->latest()
+#8 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/SignalTrait.php(245): CodeIgniter\Commands\Database\Migrate::CodeIgniter\Commands\Database\{closure}()
+#9 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(88): CodeIgniter\Commands\Database\Migrate->withSignalsBlocked()
+#10 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Commands.php(74): CodeIgniter\Commands\Database\Migrate->run()
+#11 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Console.php(47): CodeIgniter\CLI\Commands->run()
+#12 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(442): CodeIgniter\CLI\Console->run()
+#13 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(166): CodeIgniter\Boot::runCommand()
+#14 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/spark(87): CodeIgniter\Boot::bootSpark()
+#15 {main}
+
+Next CodeIgniter\Database\Exceptions\DatabaseException: No such file or directory in /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MySQLi/Connection.php:231
+Stack trace:
+#0 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(555): CodeIgniter\Database\MySQLi\Connection->connect()
+#1 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(795): CodeIgniter\Database\BaseConnection->initialize()
+#2 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1706): CodeIgniter\Database\BaseConnection->query()
+#3 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1726): CodeIgniter\Database\BaseConnection->listTables()
+#4 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(821): CodeIgniter\Database\BaseConnection->tableExists()
+#5 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(173): CodeIgniter\Database\MigrationRunner->ensureTable()
+#6 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(89): CodeIgniter\Database\MigrationRunner->latest()
+#7 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/SignalTrait.php(245): CodeIgniter\Commands\Database\Migrate::CodeIgniter\Commands\Database\{closure}()
+#8 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(88): CodeIgniter\Commands\Database\Migrate->withSignalsBlocked()
+#9 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Commands.php(74): CodeIgniter\Commands\Database\Migrate->run()
+#10 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Console.php(47): CodeIgniter\CLI\Commands->run()
+#11 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(442): CodeIgniter\CLI\Console->run()
+#12 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(166): CodeIgniter\Boot::runCommand()
+#13 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/spark(87): CodeIgniter\Boot::bootSpark()
+#14 {main}
+ERROR - 2026-12-06 15:56:33 --> Error connecting to the database: ErrorException: mysqli::real_connect(): php_network_getaddresses: getaddrinfo for l127.0.0.1 failed: Name or service not known in /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MySQLi/Connection.php:201
+Stack trace:
+#0 [internal function]: CodeIgniter\Debug\Exceptions->errorHandler()
+#1 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MySQLi/Connection.php(201): mysqli->real_connect()
+#2 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(555): CodeIgniter\Database\MySQLi\Connection->connect()
+#3 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(795): CodeIgniter\Database\BaseConnection->initialize()
+#4 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1706): CodeIgniter\Database\BaseConnection->query()
+#5 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1726): CodeIgniter\Database\BaseConnection->listTables()
+#6 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(821): CodeIgniter\Database\BaseConnection->tableExists()
+#7 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(173): CodeIgniter\Database\MigrationRunner->ensureTable()
+#8 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(89): CodeIgniter\Database\MigrationRunner->latest()
+#9 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/SignalTrait.php(245): CodeIgniter\Commands\Database\Migrate::CodeIgniter\Commands\Database\{closure}()
+#10 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(88): CodeIgniter\Commands\Database\Migrate->withSignalsBlocked()
+#11 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Commands.php(74): CodeIgniter\Commands\Database\Migrate->run()
+#12 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Console.php(47): CodeIgniter\CLI\Commands->run()
+#13 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(442): CodeIgniter\CLI\Console->run()
+#14 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(166): CodeIgniter\Boot::runCommand()
+#15 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/spark(87): CodeIgniter\Boot::bootSpark()
+#16 {main}
+
+Next mysqli_sql_exception: php_network_getaddresses: getaddrinfo for l127.0.0.1 failed: Name or service not known in /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MySQLi/Connection.php:201
+Stack trace:
+#0 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MySQLi/Connection.php(201): mysqli->real_connect()
+#1 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(555): CodeIgniter\Database\MySQLi\Connection->connect()
+#2 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(795): CodeIgniter\Database\BaseConnection->initialize()
+#3 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1706): CodeIgniter\Database\BaseConnection->query()
+#4 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1726): CodeIgniter\Database\BaseConnection->listTables()
+#5 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(821): CodeIgniter\Database\BaseConnection->tableExists()
+#6 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(173): CodeIgniter\Database\MigrationRunner->ensureTable()
+#7 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(89): CodeIgniter\Database\MigrationRunner->latest()
+#8 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/SignalTrait.php(245): CodeIgniter\Commands\Database\Migrate::CodeIgniter\Commands\Database\{closure}()
+#9 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(88): CodeIgniter\Commands\Database\Migrate->withSignalsBlocked()
+#10 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Commands.php(74): CodeIgniter\Commands\Database\Migrate->run()
+#11 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Console.php(47): CodeIgniter\CLI\Commands->run()
+#12 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(442): CodeIgniter\CLI\Console->run()
+#13 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(166): CodeIgniter\Boot::runCommand()
+#14 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/spark(87): CodeIgniter\Boot::bootSpark()
+#15 {main}
+
+Next CodeIgniter\Database\Exceptions\DatabaseException: php_network_getaddresses: getaddrinfo for l127.0.0.1 failed: Name or service not known in /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MySQLi/Connection.php:231
+Stack trace:
+#0 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(555): CodeIgniter\Database\MySQLi\Connection->connect()
+#1 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(795): CodeIgniter\Database\BaseConnection->initialize()
+#2 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1706): CodeIgniter\Database\BaseConnection->query()
+#3 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/BaseConnection.php(1726): CodeIgniter\Database\BaseConnection->listTables()
+#4 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(821): CodeIgniter\Database\BaseConnection->tableExists()
+#5 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Database/MigrationRunner.php(173): CodeIgniter\Database\MigrationRunner->ensureTable()
+#6 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(89): CodeIgniter\Database\MigrationRunner->latest()
+#7 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/SignalTrait.php(245): CodeIgniter\Commands\Database\Migrate::CodeIgniter\Commands\Database\{closure}()
+#8 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Commands/Database/Migrate.php(88): CodeIgniter\Commands\Database\Migrate->withSignalsBlocked()
+#9 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Commands.php(74): CodeIgniter\Commands\Database\Migrate->run()
+#10 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/CLI/Console.php(47): CodeIgniter\CLI\Commands->run()
+#11 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(442): CodeIgniter\CLI\Console->run()
+#12 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/system/Boot.php(166): CodeIgniter\Boot::runCommand()
+#13 /home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/spark(87): CodeIgniter\Boot::bootSpark()
+#14 {main}

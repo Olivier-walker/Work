@@ -1,0 +1,12 @@
+<?= $this->extend('layouts/main') ?>
+<?= $this->section('content') ?>
+<div class="d-flex justify-content-between align-items-center mb-4"><div><h2 class="section-title mb-1">Vue d'ensemble</h2><div class="muted">Suivi des activités RH et juridiques</div></div><span class="badge text-bg-light border">Madagascar · V1</span></div>
+<div class="row g-3 mb-4">
+<?php foreach ([['employees','Employés','people'],['contracts','Contrats','file-earmark-text'],['leave_requests','Demandes de congé','calendar-check'],['legal_cases','Dossiers juridiques','briefcase'],['documents','Documents','folder2'],['notifications','Notifications','bell']] as $s): ?>
+<div class="col-6 col-xl-2"><div class="stat h-100"><div class="muted small"><?= esc($s[1]) ?></div><div class="value"><?= (int)($stats[$s[0]]??0) ?></div><i class="bi bi-<?= esc($s[2]) ?> text-primary"></i></div></div>
+<?php endforeach ?>
+</div>
+<div class="row g-3"><div class="col-lg-7"><div class="panel p-3 h-100"><h5 class="mb-3">Dossiers juridiques récents</h5><?php if (!$recentCases): ?><p class="muted">Aucun dossier enregistré.</p><?php else: ?><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Référence</th><th>Dossier</th><th>Statut</th><th>Ouvert le</th></tr></thead><tbody><?php foreach($recentCases as $r): ?><tr><td><?= esc($r['case_number']) ?></td><td><?= esc($r['title']) ?></td><td><span class="badge text-bg-light"><?= esc($r['status']) ?></span></td><td><?= esc($r['opened_on']) ?></td></tr><?php endforeach ?></tbody></table></div><?php endif ?></div></div>
+<div class="col-lg-5"><div class="panel p-3 h-100"><h5 class="mb-3">Accès rapide</h5><div class="d-grid gap-2"><?php foreach(['employes'=>'Ajouter / consulter les employés','contrats'=>'Gérer les contrats','conges'=>'Suivre les congés','bibliotheque-juridique'=>'Consulter la bibliothèque juridique','dossiers'=>'Ouvrir les dossiers juridiques','documents'=>'Accéder aux documents'] as $s=>$l): ?><a class="btn btn-light text-start" href="<?= site_url('modules/'.$s) ?>"><i class="bi bi-arrow-up-right me-2"></i><?= esc($l) ?></a><?php endforeach ?></div></div></div></div>
+<div class="alert alert-warning mt-4 small"><strong>Note juridique :</strong> les données de démonstration et les règles marquées « à confirmer » ne constituent pas une validation juridique. Vérifier les textes officiels et les paramètres applicables avant utilisation réelle.</div>
+<?= $this->endSection() ?>
