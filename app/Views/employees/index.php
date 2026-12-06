@@ -16,8 +16,36 @@
         <div class="col-md-3"><label class="form-label">Poste</label><input class="form-control" name="job_title" maxlength="150"></div>
         <div class="col-md-3"><label class="form-label">Service</label><input class="form-control" name="department" maxlength="120"></div>
         <div class="col-md-3"><label class="form-label">Date d’embauche</label><input type="date" class="form-control" name="hire_date" required></div>
-        <div class="col-md-3"><label class="form-label">Statut</label><select class="form-select" name="status"><option value="active">Actif</option><option value="on_leave">En congé</option><option value="resigned">Démissionné</option><option value="terminated">Fin de contrat</option></select></div>
-        <div class="col-12"><button class="btn btn-primary">Créer la fiche</button></div>
+        <?php if ($canHire): ?>
+        <div class="col-12"><hr class="my-1"><h4 class="h6 mt-2 mb-0">Embauche et contrat <span class="muted fw-normal">(facultatif : à remplir pour créer le contrat tout de suite)</span></h4>
+            <div class="small muted">Le type de contrat, la catégorie, le groupe et le salaire sont fixés ici. Tout changement ultérieur passe par un avenant signé des deux parties. Le contrat commence à la date d’embauche.</div></div>
+        <div class="col-md-3"><label class="form-label">Type de contrat</label><select class="form-select" name="contract_type_id" id="contract_type_id"><option value="">— Pas de contrat maintenant —</option><?php foreach ($contractTypes as $type): ?><option value="<?= (int) $type['id'] ?>" data-fixed="<?= (int) $type['is_fixed_term'] ?>"><?= esc($type['label']) ?></option><?php endforeach ?></select></div>
+        <div class="col-md-3"><label class="form-label">Catégorie</label><select class="form-select" name="category_id" id="category_id"><option value="">—</option><?php foreach ($categories as $category): ?><option value="<?= (int) $category['id'] ?>"><?= esc($category['label']) ?></option><?php endforeach ?></select></div>
+        <div class="col-md-3"><label class="form-label">Groupe (1 à 5)</label><select class="form-select" name="group_id" id="group_id"><option value="">—</option><?php foreach ($groups as $group): ?><option value="<?= (int) $group['id'] ?>" data-category="<?= (int) $group['category_id'] ?>">Groupe <?= (int) $group['group_number'] ?> — <?= esc($group['label']) ?></option><?php endforeach ?></select></div>
+        <div class="col-md-3"><label class="form-label">Salaire de base (MGA)</label><input type="number" step="0.01" min="0" class="form-control" name="base_salary" id="base_salary"></div>
+        <div class="col-md-2"><label class="form-label">Heures / semaine</label><input type="number" step="0.01" min="0.01" max="168" class="form-control" name="weekly_hours" value="40"></div>
+        <div class="col-md-2"><label class="form-label">Fin du contrat (CDD)</label><input type="date" class="form-control" name="end_date"></div>
+        <div class="col-md-2"><label class="form-label">Fin d’essai</label><input type="date" class="form-control" name="trial_end_date"></div>
+        <div class="col-md-3"><label class="form-label">Référence du contrat</label><input class="form-control" name="reference" maxlength="60" placeholder="Auto : CT-année-matricule"></div>
+        <script>
+        (function () {
+            var type = document.getElementById('contract_type_id'), cat = document.getElementById('category_id'),
+                grp = document.getElementById('group_id'), sal = document.getElementById('base_salary');
+            function sync() {
+                var hasContract = type.value !== '';
+                sal.required = hasContract;
+                Array.prototype.forEach.call(grp.options, function (o) {
+                    if (!o.value) return;
+                    var show = !cat.value || o.getAttribute('data-category') === cat.value;
+                    o.hidden = !show; o.disabled = !show;
+                    if (!show && o.selected) grp.value = '';
+                });
+            }
+            type.addEventListener('change', sync); cat.addEventListener('change', sync); sync();
+        })();
+        </script>
+        <?php endif ?>
+        <div class="col-12"><button class="btn btn-primary">Créer la fiche<?= $canHire ? ' (et le contrat si renseigné)' : '' ?></button></div>
     </form>
 </div>
 <?php endif ?>
@@ -40,4 +68,5 @@
         </tbody>
     </table></div>
 </div>
+<?= view('contracts/term_script') ?>
 <?= $this->endSection() ?>

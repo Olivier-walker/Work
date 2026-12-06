@@ -11,6 +11,7 @@ class Dashboard extends BaseController
     public function index()
     {
         $context = new WorkspaceContext();
+        \App\Libraries\StatusSync::run($context);
         $db = $context->db();
         $organizationId = $context->organizationId();
         $isStaff = $context->can('employees.view') || $context->can('contracts.view') || $context->can('users.manage');
@@ -61,16 +62,22 @@ class Dashboard extends BaseController
             $contractSigned = $db->table('electronic_signatures')->where('signable_type', 'contract')
                 ->where('signable_id', $contract['id'])->where('signer_role', 'employee')->countAllResults();
             if ($contract['status'] !== 'ended' && ! $contractSigned) {
-                $pendingSignatures[] = ['label' => 'Contrat ' . $contract['reference'], 'contract_id' => (int) $contract['id']];
+                $pendingSignatures[] = ['label' => 'Contrat ' . $contract['reference'], 'url' => 'contrats/' . (int) $contract['id'], 'link_text' => 'ouvrir le contrat pour signer'];
             }
             $amendments = $db->table('contract_amendments')->where('contract_id', $contract['id'])
                 ->whereNotIn('status', ['signed', 'cancelled'])->get()->getResultArray();
             foreach ($amendments as $amendment) {
                 $signed = $db->table('amendment_signatures')->where('amendment_id', $amendment['id'])->where('party', 'employee')->countAllResults();
                 if (! $signed) {
-                    $pendingSignatures[] = ['label' => 'Avenant n°' . $amendment['amendment_number'] . ' du contrat ' . $contract['reference'], 'contract_id' => (int) $contract['id']];
+                    $pendingSignatures[] = ['label' => 'Avenant n°' . $amendment['amendment_number'] . ' du contrat ' . $contract['reference'], 'url' => 'contrats/' . (int) $contract['id'], 'link_text' => 'ouvrir le contrat pour signer'];
                 }
             }
+        }
+
+        $confirmationsToSign = $db->table('leave_confirmations')->where('employee_id', $employeeId)
+            ->whereIn('status', ['pending', 'signed_employer'])->get()->getResultArray();
+        foreach ($confirmationsToSign as $confirmation) {
+            $pendingSignatures[] = ['label' => 'Confirmation de l’ouverture du droit au congé (' . date('d/m/Y', strtotime($confirmation['right_opens_on'])) . ')', 'url' => 'conges', 'link_text' => 'ouvrir Congés pour signer'];
         }
 
         $leaves = $db->table('leave_requests lr')->select('lr.*, lt.label AS leave_type_label')

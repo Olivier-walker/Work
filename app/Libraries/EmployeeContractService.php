@@ -270,7 +270,7 @@ class EmployeeContractService
         return (int) $this->db->insertID();
     }
 
-    public function sign(int $signableId, string $type, string $party, int $organizationId, int $userId, ?int $employeeId, ?string $ip, ?string $agent): void
+    public function sign(int $signableId, string $type, string $party, int $organizationId, int $userId, ?int $employeeId, ?string $ip, ?string $agent, ?string $signerName = null, ?string $signatureImage = null): void
     {
         if (! in_array($type, ['contract', 'amendment'], true) || ! in_array($party, ['employer', 'employee'], true)) {
             throw new \InvalidArgumentException('Type de signature non valide.');
@@ -321,7 +321,8 @@ class EmployeeContractService
             $signatureHash = hash('sha256', implode('|', [$type, $signableId, $party, $userId, $signedAt, $documentHash ?? '']));
             $this->db->table('electronic_signatures')->insert([
                 'signable_type' => $type, 'signable_id' => $signableId, 'signer_user_id' => $userId,
-                'signer_role' => $signerRole, 'method' => 'typed', 'signed_at' => $signedAt,
+                'signer_role' => $signerRole, 'method' => $signatureImage ? 'drawn' : 'typed', 'signed_at' => $signedAt,
+                'signer_name' => $signerName, 'signature_image' => $signatureImage,
                 'document_hash' => $documentHash, 'signature_hash' => $signatureHash,
                 'ip_address' => $ip, 'user_agent' => $agent, 'created_at' => $signedAt,
             ]);

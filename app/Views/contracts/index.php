@@ -7,11 +7,11 @@
     <form method="post" action="<?= site_url('contrats') ?>" class="row g-3">
         <?= csrf_field() ?>
         <div class="col-md-3"><label class="form-label">Employé</label><select class="form-select" name="employee_id" required><option value="">Choisir</option><?php foreach ($employees as $employee): ?><option value="<?= (int) $employee['id'] ?>"><?= esc($employee['matricule'] . ' — ' . $employee['first_name'] . ' ' . $employee['last_name']) ?></option><?php endforeach ?></select></div>
-        <div class="col-md-3"><label class="form-label">Type de contrat</label><select class="form-select" name="contract_type_id" required><option value="">Choisir</option><?php foreach ($types as $type): ?><option value="<?= (int) $type['id'] ?>"><?= esc($type['label']) ?></option><?php endforeach ?></select></div>
+        <div class="col-md-3"><label class="form-label">Type de contrat</label><select class="form-select" name="contract_type_id" required><option value="">Choisir</option><?php foreach ($types as $type): ?><option value="<?= (int) $type['id'] ?>" data-fixed="<?= (int) $type['is_fixed_term'] ?>"><?= esc($type['label']) ?></option><?php endforeach ?></select></div>
         <div class="col-md-3"><label class="form-label">Référence</label><input class="form-control" name="reference" maxlength="60" required></div>
         <div class="col-md-3"><label class="form-label">Poste</label><input class="form-control" name="job_title" maxlength="150"></div>
         <div class="col-md-2"><label class="form-label">Début</label><input type="date" class="form-control" name="start_date" required></div>
-        <div class="col-md-2"><label class="form-label">Fin</label><input type="date" class="form-control" name="end_date"></div>
+        <div class="col-md-2"><label class="form-label">Fin du contrat (CDD)</label><input type="date" class="form-control" name="end_date"></div>
         <div class="col-md-2"><label class="form-label">Fin d’essai</label><input type="date" class="form-control" name="trial_end_date"></div>
         <div class="col-md-2"><label class="form-label">Salaire (MGA)</label><input type="number" step="0.01" min="0" class="form-control" name="base_salary" required></div>
         <div class="col-md-2"><label class="form-label">Heures / semaine</label><input type="number" step="0.01" min="0.01" max="168" class="form-control" name="weekly_hours" value="40"></div>
@@ -36,4 +36,5 @@
     <?php if (! $contracts): ?><tr><td colspan="7" class="text-center muted py-5">Aucun contrat.</td></tr><?php endif ?>
     </tbody>
 </table></div></div>
+<?= view('contracts/term_script') ?>
 <?= $this->endSection() ?>

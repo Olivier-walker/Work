@@ -96,7 +96,10 @@ class LeaveService
             ->orderBy('confirmed_at', 'DESC')
             ->get()->getRowArray();
         $confirmationDate = $confirmation['confirmed_at'] ?? null;
-        $confirmed = $confirmationDate !== null && substr($confirmationDate, 0, 10) <= $opensOn;
+        // Règle souple (à confirmer juridiquement) : le droit s'ouvre dès que la confirmation signée existe et que la date d'ouverture est atteinte.
+        // Une confirmation signée après la date d'ouverture est signalée « tardive » mais ne bloque plus le salarié.
+        $confirmed = $confirmationDate !== null;
+        $confirmedLate = $confirmed && substr($confirmationDate, 0, 10) > $opensOn;
         $rightOpen = $currentRule !== null && $today->format('Y-m-d') >= $opensOn && $confirmed;
 
         $balanceRow = $this->db->table('leave_balances')
@@ -119,8 +122,19 @@ class LeaveService
             ->get()->getRowArray();
         $reserved = (float) ($used['days'] ?? 0);
         $calculated = $accrued + $adjustments + $carriedOver - $reserved;
+        $byType = ['paid' => 0.0, 'unpaid' => 0.0, 'special' => 0.0, 'advance' => 0.0];
+        $segments = $this->db->table('leave_request_segments s')
+            ->select('s.segment_type, SUM(s.working_days) AS days')
+            ->join('leave_requests lr', 'lr.id = s.leave_request_id')
+            ->where('lr.employee_id', $employeeId)->where('lr.organization_id', $organizationId)
+            ->whereIn('lr.status', ['pending', 'approved', 'taken'])
+            ->groupBy('s.segment_type')->get()->getResultArray();
+        foreach ($segments as $segment) {
+            $byType[$segment['segment_type']] = round((float) $segment['days'], 2);
+        }
 
         return [
+            'days_by_type' => $byType,
             'employee' => $employee,
             'accrued' => round($accrued, 2),
             'used_and_reserved' => round($reserved, 2),
@@ -133,10 +147,32 @@ class LeaveService
             'minimum_months' => $minimumMonths,
             'right_opens_on' => $opensOn,
             'right_open' => $rightOpen,
-            'confirmation_status' => $confirmed ? 'confirmed' : ($confirmationDate ? 'late' : 'missing'),
+            'confirmation_status' => $confirmed ? ($confirmedLate ? 'confirmed_late' : 'confirmed') : 'missing',
             'to_confirm' => $provisional,
             'effective_rule' => $currentRule,
         ];
+    }
+
+    /**
+     * Soldes de tous les salariés actifs de l'organisation (vue RH / manager).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function organizationBalances(int $organizationId): array
+    {
+        $employees = $this->db->table('employees')->where('organization_id', $organizationId)
+            ->where('status', 'active')->orderBy('last_name')->orderBy('first_name')->get()->getResultArray();
+        $rows = [];
+        foreach ($employees as $employee) {
+            try {
+                $balance = $this->balance((int) $employee['id'], $organizationId);
+            } catch (\Throwable) {
+                continue;
+            }
+            $rows[] = ['employee' => $employee] + $balance;
+        }
+
+        return $rows;
     }
 
     /**
@@ -472,6 +508,7 @@ class LeaveService
         ))) : [0];
         $rows = $this->db->table('public_holidays')
             ->groupStart()->where('organization_id', $organizationId)->orWhere('organization_id', null)->groupEnd()
+            ->where('archived_at', null)
             ->get()->getResultArray();
         $holidays = [];
         foreach ($rows as $row) {

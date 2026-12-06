@@ -1,0 +1,6 @@
+
+writable/logs/*.log
+
+writable/debugbar/
+writable/session/
+writable/cache/

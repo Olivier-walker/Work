@@ -29,12 +29,42 @@ $restLabels = array_map(static fn ($day) => $weekdays[(int) $day] ?? '', $calend
     <div class="col-sm-6 col-xl-3"><div class="stat h-100"><div class="muted">Acquis calculé</div><div class="value"><?= esc(number_format($balance['accrued'], 2, ',', ' ')) ?> j</div><small><?= esc((string) $balance['months_of_service']) ?> mois complets</small></div></div>
     <div class="col-sm-6 col-xl-3"><div class="stat h-100"><div class="muted">Ouverture estimée</div><div class="value fs-4"><?= esc(date('d/m/Y', strtotime($balance['right_opens_on']))) ?></div><small>Confirmation signée : <?= $balance['confirmation_status'] === 'confirmed' ? 'confirmée à temps' : ($balance['confirmation_status'] === 'late' ? 'enregistrée après l’ouverture' : 'manquante') ?></small></div></div>
 </div>
+<div class="panel p-3 mb-4">
+    <h2 class="h6 mb-2">Détail de mes jours (demandes en attente, approuvées ou prises)</h2>
+    <div class="row g-2 text-center">
+        <div class="col-6 col-md-3"><div class="muted small">Congés payés</div><strong><?= esc(number_format($balance['days_by_type']['paid'], 2, ',', ' ')) ?> j</strong></div>
+        <div class="col-6 col-md-3"><div class="muted small">Sans solde</div><strong><?= esc(number_format($balance['days_by_type']['unpaid'], 2, ',', ' ')) ?> j</strong></div>
+        <div class="col-6 col-md-3"><div class="muted small">Anticipés</div><strong><?= esc(number_format($balance['days_by_type']['advance'], 2, ',', ' ')) ?> j</strong></div>
+        <div class="col-6 col-md-3"><div class="muted small">Spéciaux</div><strong><?= esc(number_format($balance['days_by_type']['special'], 2, ',', ' ')) ?> j</strong></div>
+    </div>
+</div>
 <?php if ($balance['to_confirm']): ?>
     <div class="alert alert-warning"><strong>Règle provisoire à confirmer.</strong> Le droit et le solde affichés reposent sur les règles actuellement enregistrées, qui ne constituent pas une interprétation juridique.</div>
 <?php endif ?>
 <?php if (! $balance['right_open']): ?>
     <div class="alert alert-info">Le solde calculé n’est pas disponible pour les demandes de congé payé avant la date d’ouverture du droit et la confirmation signée enregistrée.</div>
 <?php endif ?>
+<?php endif ?>
+
+<?php if (! empty($organizationBalances)): ?>
+<div class="panel p-3 mb-4">
+    <h2 class="h5">Soldes des salariés</h2>
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Salarié</th><th>Acquis</th><th>Payés</th><th>Sans solde</th><th>Anticipés</th><th>Spéciaux</th><th>Solde</th><th>Droit</th></tr></thead><tbody>
+    <?php foreach ($organizationBalances as $b): $e = $b['employee']; ?>
+        <tr>
+            <td><?= esc($e['first_name'] . ' ' . $e['last_name']) ?><br><small class="muted"><?= esc($e['matricule']) ?></small></td>
+            <td><?= esc(number_format($b['accrued'], 2, ',', ' ')) ?></td>
+            <td><?= esc(number_format($b['days_by_type']['paid'], 2, ',', ' ')) ?></td>
+            <td><?= esc(number_format($b['days_by_type']['unpaid'], 2, ',', ' ')) ?></td>
+            <td><?= esc(number_format($b['days_by_type']['advance'], 2, ',', ' ')) ?></td>
+            <td><?= esc(number_format($b['days_by_type']['special'], 2, ',', ' ')) ?></td>
+            <td><strong><?= esc(number_format($b['balance'], 2, ',', ' ')) ?></strong></td>
+            <td><?php if ($b['right_open']): ?><span class="badge text-bg-success">Ouvert</span><?php elseif ($b['right_opens_on'] <= date('Y-m-d')): ?><span class="badge text-bg-warning">Confirmation signée manquante</span><?php else: ?><span class="badge text-bg-secondary">Ouvre le <?= esc(date('d/m/Y', strtotime($b['right_opens_on']))) ?></span><?php endif ?></td>
+        </tr>
+    <?php endforeach ?>
+    </tbody></table></div>
+    <p class="small muted mt-2 mb-0">Valeurs calculées à partir des règles enregistrées, à confirmer juridiquement tant qu'elles sont marquées provisoires.</p>
+</div>
 <?php endif ?>
 
 <div class="row g-4 mb-4">
@@ -78,6 +108,45 @@ $restLabels = array_map(static fn ($day) => $weekdays[(int) $day] ?? '', $calend
             <?php else: ?><p class="muted mb-0">Aucun jour férié à venir n’est enregistré.</p><?php endif ?>
         </div>
     </div>
+</div>
+
+<?php
+$confLabels = ['pending' => ['En attente de signatures', 'warning'], 'signed_employee' => ['Signée par le salarié', 'info'], 'signed_employer' => ['Signée par l’employeur', 'info'], 'confirmed' => ['Confirmée', 'success'], 'refused' => ['Refusée', 'secondary']];
+?>
+<div class="panel p-3 mb-4">
+    <h2 class="h5">Confirmation signée de l’ouverture du droit au congé</h2>
+    <p class="small muted">Avant l’ouverture du droit (après 12 mois de service effectif), l’employeur et le salarié signent tous deux une confirmation. Le droit n’est ouvert dans le solde que lorsque les deux signatures sont enregistrées. La valeur juridique de la signature électronique est à confirmer.</p>
+    <?php if ($canApprove && $employeesWithoutConfirmation): ?>
+    <form method="post" action="<?= site_url('conges/confirmations') ?>" class="row g-2 mb-3"><?= csrf_field() ?>
+        <div class="col-md-6"><select class="form-select" name="employee_id" required><option value="">Demander une confirmation pour…</option><?php foreach ($employeesWithoutConfirmation as $e): ?><option value="<?= (int) $e['id'] ?>"><?= esc($e['matricule'] . ' — ' . $e['first_name'] . ' ' . $e['last_name'] . ' (embauche ' . date('d/m/Y', strtotime($e['hire_date'])) . ')') ?></option><?php endforeach ?></select></div>
+        <div class="col-md-3"><button class="btn btn-primary">Demander</button></div>
+    </form>
+    <?php endif ?>
+    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+        <thead><tr><th>Salarié</th><th>Ouverture du droit</th><th>État</th><th>Signatures</th><th>Action</th></tr></thead><tbody>
+        <?php foreach ($confirmations as $c): $label = $confLabels[$c['status']] ?? [$c['status'], 'secondary']; $open = ! in_array($c['status'], ['confirmed', 'refused'], true); ?>
+            <tr>
+                <td><?= esc($c['first_name'] . ' ' . $c['last_name']) ?><br><small class="muted"><?= esc($c['matricule']) ?></small></td>
+                <td><?= esc(date('d/m/Y', strtotime($c['right_opens_on']))) ?></td>
+                <td><span class="badge text-bg-<?= esc($label[1]) ?>"><?= esc($label[0]) ?></span><?php if ($c['is_late']): ?> <span class="badge text-bg-danger">En retard</span><?php endif ?></td>
+                <td class="small"><?php foreach ($c['signatures'] as $sig): ?><?= view('partials/signature_card', ['sig' => $sig]) ?><?php endforeach ?><?php if (! $c['signatures']): ?>—<?php endif ?></td>
+                <td class="text-nowrap">
+                    <?php if ($open): ?>
+                        <?php if ($canApprove && ! in_array('employer', $c['signed_roles'], true) && (int) $c['employee_user_id'] !== (int) $currentUserId): ?>
+                            <?= view('partials/signature_form', ['action' => site_url('conges/confirmations/' . (int) $c['id'] . '/signature/employer'), 'label' => 'Signer (employeur)', 'btnClass' => 'btn-outline-primary']) ?>
+                        <?php endif ?>
+                        <?php if ((int) $c['employee_user_id'] === (int) $currentUserId && ! in_array('employee', $c['signed_roles'], true)): ?>
+                            <?= view('partials/signature_form', ['action' => site_url('conges/confirmations/' . (int) $c['id'] . '/signature/employee'), 'label' => 'Signer (salarié)', 'btnClass' => 'btn-primary']) ?>
+                        <?php endif ?>
+                        <?php if ($canApprove || (int) $c['employee_user_id'] === (int) $currentUserId): ?>
+                            <form method="post" action="<?= site_url('conges/confirmations/' . (int) $c['id'] . '/refus') ?>" class="d-inline" onsubmit="return confirm('Refuser cette confirmation ?')"><?= csrf_field() ?><button class="btn btn-sm btn-outline-secondary">Refuser</button></form>
+                        <?php endif ?>
+                    <?php endif ?>
+                </td>
+            </tr>
+        <?php endforeach ?>
+        <?php if (! $confirmations): ?><tr><td colspan="5" class="text-center muted">Aucune confirmation.</td></tr><?php endif ?>
+    </tbody></table></div>
 </div>
 
 <div class="panel p-3 mb-4">

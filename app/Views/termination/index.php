@@ -67,12 +67,21 @@
 </div>
 <?php endif ?>
 
+<?php if (! empty($myDocuments)): ?>
+<section class="panel p-3 mb-4">
+    <h2 class="h5">Documents de fin de contrat à signer</h2>
+    <?php foreach ($myDocuments as $doc): ?>
+    <div class="d-flex align-items-center gap-2 border-bottom py-2"><span class="flex-grow-1"><?= esc($doc['title'] ?: $doc['doc_type']) ?></span>
+        <?= view('partials/signature_form', ['action' => site_url('fins-contrat/documents/' . $doc['id'] . '/signature/employee'), 'label' => 'Signer', 'btnClass' => 'btn-success']) ?></div>
+    <?php endforeach ?>
+</section>
+<?php endif ?>
 <?php if ($canManageTerminations): ?>
 <section class="panel p-4 mt-4">
     <h2 class="h5">Enregistrer une lettre de démission reçue</h2>
     <form method="post" action="<?= site_url('fins-contrat') ?>" class="row g-3">
         <?= csrf_field() ?>
-        <div class="col-md-5"><label class="form-label" for="termination_employee">Employé</label><select class="form-select" name="employee_id" id="termination_employee" required><option value="">Choisir…</option><?php foreach ($employees as $employee): ?><option value="<?= esc($employee['id']) ?>"><?= esc($employee['matricule'] . ' — ' . $employee['first_name'] . ' ' . $employee['last_name']) ?></option><?php endforeach ?></select></div>
+        <div class="col-md-5"><label class="form-label" for="termination_employee">Employé</label><select class="form-select" name="employee_id" id="termination_employee" required><option value="">Choisir…</option><?php foreach ($employees as $employee): ?><option value="<?= esc($employee['id']) ?>" <?= (int) ($employee['active_contracts'] ?? 1) === 0 ? 'disabled' : '' ?>><?= esc($employee['matricule'] . ' — ' . $employee['first_name'] . ' ' . $employee['last_name']) ?><?= (int) ($employee['active_contracts'] ?? 1) === 0 ? ' (contrat non actif)' : '' ?></option><?php endforeach ?></select></div>
         <div class="col-md-3"><label class="form-label" for="termination_received">Date de réception de la lettre</label><input class="form-control" type="date" name="letter_received_on" id="termination_received" max="<?= esc(date('Y-m-d')) ?>" required></div>
         <div class="col-md-2"><label class="form-label" for="term_employer_group">Groupe employeur</label><select class="form-select" name="employer_group_number" id="term_employer_group"><option value="">Courant</option><?php for ($group=1; $group<=5; $group++): ?><option value="<?= $group ?>"><?= $group ?></option><?php endfor ?></select></div>
         <div class="col-md-2"><label class="form-label" for="term_employee_group">Groupe contesté</label><select class="form-select" name="employee_group_number" id="term_employee_group"><option value="">Aucun</option><?php for ($group=1; $group<=5; $group++): ?><option value="<?= $group ?>"><?= $group ?></option><?php endfor ?></select></div>
@@ -93,11 +102,30 @@
                 <?php foreach (['employer'=>'Employeur','employee'=>'Employé'] as $scenario=>$label): ?><?php if (!empty($termination['notice_estimates'][$scenario]['to_confirm'])): ?><div class="small text-warning-emphasis"><?= esc($label) ?> : <?= empty($termination['notice_estimates'][$scenario]['configured']) ? 'aucune règle de préavis configurée' : 'ESTIMATION — règle « à confirmer »' ?></div><?php endif ?><?php endforeach ?>
             <?php elseif (!empty($termination['notice_estimates']['standard']['to_confirm'])): ?><div class="small text-warning-emphasis"><?= empty($termination['notice_estimates']['standard']['configured']) ? 'Aucune règle de préavis configurée' : 'ESTIMATION — règle « à confirmer »' ?></div><?php endif ?>
         </td>
-        <td><span class="badge text-bg-secondary"><?= esc($termination['status']) ?></span>
-            <form method="post" action="<?= site_url('fins-contrat/' . $termination['id'] . '/statut') ?>" class="d-flex gap-1 mt-2"><?= csrf_field() ?><select class="form-select form-select-sm" name="status"><?php foreach (['draft','notice_running','contested','settled','closed','cancelled'] as $status): ?><option value="<?= esc($status) ?>" <?= $termination['status']===$status?'selected':'' ?>><?= esc($status) ?></option><?php endforeach ?></select><button class="btn btn-sm btn-outline-primary">OK</button></form>
+        <td><span class="badge text-bg-secondary"><?= esc(['draft'=>'Brouillon (préavis non calculable)','notice_running'=>'Préavis en cours','contested'=>'Groupe contesté','settled'=>'Préavis terminé — documents à signer','closed'=>'Clôturé','cancelled'=>'Annulé'][$termination['status']] ?? $termination['status']) ?></span><div class="small muted">Statut automatique</div>
+            <?php if (! empty($termination['dispute']) && $termination['dispute']['status'] === 'decided'): ?>
+                <div class="small mt-1">Décision officielle : <strong><?= esc($termination['dispute']['decision_group_label']) ?></strong> (<?= esc($termination['dispute']['decision_reference']) ?>)</div>
+                <?php if (! empty($termination['recalculation_ready'])): ?>
+                <form method="post" action="<?= site_url('fins-contrat/' . $termination['id'] . '/recalcul') ?>" class="mt-1" onsubmit="return confirm('Recalculer le préavis avec le groupe décidé ? Les valeurs d’avant la décision restent consultables.')"><?= csrf_field() ?><button class="btn btn-sm btn-warning">Recalculer le préavis</button></form>
+                <?php elseif ($termination['decision_group_id']): ?>
+                <div class="small text-success">Préavis recalculé après la décision.<?php if ($termination['notice_days_employer'] !== null || $termination['notice_days_employee'] !== null): ?> Avant : employeur <?= esc($termination['notice_days_employer'] ?? '—') ?> j / salarié <?= esc($termination['notice_days_employee'] ?? '—') ?> j.<?php endif ?></div>
+                <?php endif ?>
+            <?php endif ?>
+            <?php if ($canSign && ! in_array($termination['status'], ['closed', 'cancelled'], true)): ?><form method="post" action="<?= site_url('fins-contrat/' . $termination['id'] . '/statut') ?>" class="mt-2" onsubmit="return confirm('Annuler ce dossier de fin de contrat ?')"><?= csrf_field() ?><input type="hidden" name="status" value="cancelled"><button class="btn btn-sm btn-outline-danger">Annuler le dossier</button></form><?php endif ?>
         </td>
         <td>
-            <?php foreach ($termination['documents'] as $document): ?><div class="small"><?= esc($document['doc_type']) ?> · <?= esc($document['status']) ?><?= $document['title'] ? ' · ' . esc($document['title']) : '' ?></div><?php endforeach ?>
+            <?php foreach ($termination['documents'] as $document): $done = $document['signed_roles'] ?? []; ?><div class="small border-bottom py-1">
+                <?= esc($document['doc_type']) ?> · <strong><?= ['draft'=>'Brouillon','awaiting_signature'=>'À signer','signed'=>'Signé'][$document['status']] ?? esc($document['status']) ?></strong><?= $document['title'] ? ' · ' . esc($document['title']) : ' · (original non associé)' ?>
+                <?php if ($document['status'] === 'draft' && $document['document_id']): ?>
+                    <form class="d-inline" method="post" action="<?= site_url('fins-contrat/documents/' . $document['id'] . '/demande-signature') ?>"><?= csrf_field() ?><button class="btn btn-sm btn-outline-primary py-0">Demander la signature</button></form>
+                <?php elseif ($document['status'] === 'awaiting_signature'): ?>
+                    Employeur : <?= in_array('employer', $done, true) ? 'signé' : 'en attente' ?> · Salarié : <?= in_array('employee', $done, true) ? 'signé' : 'en attente' ?>
+                    <?php if ($canSign && ! in_array('employer', $done, true)): ?>
+                    <?= view('partials/signature_form', ['action' => site_url('fins-contrat/documents/' . $document['id'] . '/signature/employer'), 'label' => 'Signer (employeur)', 'btnClass' => 'btn-success']) ?>
+                    <?php endif ?>
+                <?php endif ?>
+            <?php foreach ($document['signatures'] ?? [] as $sig): ?><?= view('partials/signature_card', ['sig' => $sig]) ?><?php endforeach ?>
+            </div><?php endforeach ?>
             <?php foreach ($termination['settlements'] as $settlement): ?><details class="small mt-1"><summary><?= esc($settlement['scenario']) ?> · net <?= esc(number_format((float)$settlement['total_net'], 2, ',', ' ')) ?> <?= esc($termination['salary_currency'] ?: '') ?> (<?= esc($settlement['status']) ?>)</summary>
                 <?php foreach ($settlement['lines'] as $line): ?><div><?= esc($line['label']) ?> — <?= esc(number_format((float)$line['amount'], 2, ',', ' ')) ?> <?= esc($termination['salary_currency'] ?: '') ?><?= $line['is_deduction'] ? ' (déduction)' : '' ?></div><?php endforeach ?>
             </details><?php endforeach ?>
@@ -110,7 +138,7 @@
                     </div><?php endfor ?><button class="btn btn-sm btn-outline-primary">Enregistrer le brouillon</button>
                 </form>
             </details>
-            <details class="mt-2"><summary class="small">Ajouter un document au dossier</summary><form method="post" action="<?= site_url('fins-contrat/' . $termination['id'] . '/documents') ?>" class="row g-1 mt-2"><?= csrf_field() ?><div class="col-5"><select class="form-select form-select-sm" name="doc_type"><?php foreach (['resignation_letter'=>'Lettre de démission','work_certificate'=>'Certificat de travail','settlement_receipt'=>'Reçu','settlement_statement'=>'Décompte','other'=>'Autre'] as $key=>$label): ?><option value="<?= esc($key) ?>"><?= esc($label) ?></option><?php endforeach ?></select></div><div class="col-3"><input class="form-control form-control-sm" type="number" min="1" name="document_id" placeholder="ID document"></div><div class="col-3"><select class="form-select form-select-sm" name="status"><option value="draft">Brouillon</option></select></div><div class="col-1"><button class="btn btn-sm btn-outline-primary">+</button></div></form><p class="small muted mb-0 mt-1">Les demandes de signature seront activées quand le service de signature de fin de contrat sera disponible.</p></details>
+            <details class="mt-2"><summary class="small">Ajouter un document au dossier</summary><form method="post" action="<?= site_url('fins-contrat/' . $termination['id'] . '/documents') ?>" class="row g-1 mt-2"><?= csrf_field() ?><div class="col-5"><select class="form-select form-select-sm" name="doc_type"><?php foreach (['resignation_letter'=>'Lettre de démission','work_certificate'=>'Certificat de travail','settlement_receipt'=>'Reçu','settlement_statement'=>'Décompte','other'=>'Autre'] as $key=>$label): ?><option value="<?= esc($key) ?>"><?= esc($label) ?></option><?php endforeach ?></select></div><div class="col-5"><select class="form-select form-select-sm" name="document_id" aria-label="Document original du coffre-fort"><option value="">Original (coffre-fort)…</option><?php foreach ($termination['vault_documents'] as $vault): ?><option value="<?= (int) $vault['id'] ?>"><?= esc($vault['title']) ?></option><?php endforeach ?></select></div><div class="col-2"><button class="btn btn-sm btn-outline-primary">+</button></div></form><p class="small muted mb-0 mt-1">Choisissez le document original déjà déposé dans le coffre-fort, puis demandez la signature des deux parties.</p></details>
         </td>
     </tr><?php endforeach ?>
     </tbody></table></div>

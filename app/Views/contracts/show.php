@@ -20,19 +20,17 @@ $signatureRoles = array_column($contract['signatures'], 'signer_role');
 
 <div class="panel p-3 mb-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><h3 class="h5 mb-0">Signatures du contrat</h3><span class="badge text-bg-light"><?= count(array_unique($signatureRoles)) ?>/2 parties</span></div>
-    <p class="small muted mt-2">Les horodatages et empreintes servent à tracer les données enregistrées. Ils ne constituent pas une affirmation de validité ou de suffisance juridique de la signature électronique.</p>
+    <p class="small muted mt-2">Chaque signature enregistre le nom du signataire, le dessin de sa signature, la date et l’heure, ainsi qu’une empreinte technique. Cela ne constitue pas une affirmation de validité ou de suffisance juridique de la signature électronique.</p>
     <div class="d-flex flex-wrap gap-2">
         <?php foreach (['employer'=>'Employeur','employee'=>'Salarié'] as $party=>$label): ?>
             <?php $signed = in_array($party, $signatureRoles, true); ?>
             <span class="badge <?= $signed ? 'text-bg-success' : 'text-bg-secondary' ?>"><?= esc($label . ($signed ? ' — signé' : ' — en attente')) ?></span>
             <?php if (! $signed && (($party === 'employer' && $canSignAsEmployer) || ($party === 'employee' && $canSignAsEmployee))): ?>
-                <form method="post" action="<?= site_url('contrats/' . (int) $contract['id'] . '/signature/' . $party) ?>"><?= csrf_field() ?><input type="hidden" name="acknowledgement" value="yes"><button class="btn btn-sm btn-outline-primary">Signer comme <?= esc($label) ?></button></form>
+                <?= view('partials/signature_form', ['action' => site_url('contrats/' . (int) $contract['id'] . '/signature/' . $party), 'label' => 'Signer comme ' . $label]) ?>
             <?php endif ?>
         <?php endforeach ?>
     </div>
-    <?php if ($contract['signatures']): ?><div class="table-responsive mt-3"><table class="table table-sm"><thead><tr><th>Partie</th><th>Date / heure</th><th>Empreinte du contenu</th><th>Empreinte de signature</th></tr></thead><tbody>
-        <?php foreach ($contract['signatures'] as $signature): ?><tr><td><?= esc($signature['signer_role']) ?></td><td><?= esc($signature['signed_at']) ?></td><td><code><?= esc($signature['document_hash'] ?? '—') ?></code></td><td><code><?= esc($signature['signature_hash']) ?></code></td></tr><?php endforeach ?>
-    </tbody></table></div><?php endif ?>
+    <?php if ($contract['signatures']): ?><div class="mt-3"><?php foreach ($contract['signatures'] as $sig): ?><?= view('partials/signature_card', ['sig' => $sig]) ?><?php endforeach ?></div><?php endif ?>
 </div>
 
 <div class="panel p-3 mb-4">
@@ -72,8 +70,8 @@ $signatureRoles = array_column($contract['signatures'], 'signer_role');
             ?></td><td><?= esc($amendment['reason'] ?? '') ?></td><td><?= esc($amendment['status']) ?></td><td><?= esc(implode(', ', $parties) ?: '—') ?></td></tr>
             <?php if ($amendment['status'] !== 'signed' && $amendment['status'] !== 'cancelled'): ?>
                 <tr><td colspan="6"><div class="d-flex gap-2">
-                    <?php if ($canSignAsEmployer && ! in_array('employer', $parties, true)): ?><form method="post" action="<?= site_url('contrats/avenants/' . (int) $amendment['id'] . '/signature/employer') ?>"><?= csrf_field() ?><input type="hidden" name="contract_id" value="<?= (int) $contract['id'] ?>"><input type="hidden" name="acknowledgement" value="yes"><button class="btn btn-sm btn-outline-primary">Signer comme employeur</button></form><?php endif ?>
-                    <?php if ($canSignAsEmployee && ! in_array('employee', $parties, true)): ?><form method="post" action="<?= site_url('contrats/avenants/' . (int) $amendment['id'] . '/signature/employee') ?>"><?= csrf_field() ?><input type="hidden" name="contract_id" value="<?= (int) $contract['id'] ?>"><input type="hidden" name="acknowledgement" value="yes"><button class="btn btn-sm btn-outline-primary">Signer comme salarié</button></form><?php endif ?>
+                    <?php if ($canSignAsEmployer && ! in_array('employer', $parties, true)): ?><?= view('partials/signature_form', ['action' => site_url('contrats/avenants/' . (int) $amendment['id'] . '/signature/employer'), 'label' => 'Signer comme Employeur', 'hidden' => ['contract_id' => (int) $contract['id']]]) ?><?php endif ?>
+                    <?php if ($canSignAsEmployee && ! in_array('employee', $parties, true)): ?><?= view('partials/signature_form', ['action' => site_url('contrats/avenants/' . (int) $amendment['id'] . '/signature/employee'), 'label' => 'Signer comme Salarié', 'hidden' => ['contract_id' => (int) $contract['id']]]) ?><?php endif ?>
                 </div></td></tr>
             <?php endif ?>
         <?php endforeach ?>

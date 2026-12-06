@@ -51,7 +51,7 @@ $currentGroup = $context['group'] ?? [];
             <?php endforeach ?>
             <div class="col-md-6"><label class="form-label">Adresse</label><textarea class="form-control" name="address"><?= esc($employee['address'] ?? '') ?></textarea></div>
             <div class="col-md-3"><label class="form-label">Date d’embauche</label><input type="date" class="form-control" name="hire_date" value="<?= esc($employee['hire_date']) ?>" required></div>
-            <div class="col-md-3"><label class="form-label">Statut</label><select class="form-select" name="status"><?php foreach (['active'=>'Actif','on_leave'=>'En congé','resigned'=>'Démissionné','terminated'=>'Fin de contrat'] as $key=>$label): ?><option value="<?= esc($key) ?>" <?= $employee['status'] === $key ? 'selected' : '' ?>><?= esc($label) ?></option><?php endforeach ?></select></div>
+            <div class="col-md-3"><label class="form-label">Statut (automatique)</label><div class="form-control-plaintext"><?= esc(['active'=>'Actif','on_leave'=>'En congé','resigned'=>'Démissionné','terminated'=>'Fin de contrat'][$employee['status']] ?? $employee['status']) ?></div></div>
             <div class="col-12"><button class="btn btn-primary">Enregistrer le profil</button></div>
         </form>
     </details>
@@ -89,10 +89,10 @@ $currentGroup = $context['group'] ?? [];
     <p class="small muted">La création enregistre un contrat brouillon, une version initiale, l’historique salarial et une classification estimée. Le schéma disponible ne prévoit pas de liste de contrôle d’intégration.</p>
     <form method="post" action="<?= site_url('employes/' . (int) $employee['id'] . '/embauche') ?>" class="row g-3">
         <?= csrf_field() ?>
-        <div class="col-md-3"><label class="form-label">Type de contrat</label><select class="form-select" name="contract_type_id" required><option value="">Choisir</option><?php foreach ($contractTypes as $type): ?><option value="<?= (int) $type['id'] ?>"><?= esc($type['label']) ?></option><?php endforeach ?></select></div>
+        <div class="col-md-3"><label class="form-label">Type de contrat</label><select class="form-select" name="contract_type_id" required><option value="">Choisir</option><?php foreach ($contractTypes as $type): ?><option value="<?= (int) $type['id'] ?>" data-fixed="<?= (int) $type['is_fixed_term'] ?>"><?= esc($type['label']) ?></option><?php endforeach ?></select></div>
         <div class="col-md-3"><label class="form-label">Référence</label><input class="form-control" name="reference" maxlength="60" required></div>
         <div class="col-md-2"><label class="form-label">Début</label><input type="date" class="form-control" name="start_date" value="<?= esc($employee['hire_date']) ?>" required></div>
-        <div class="col-md-2"><label class="form-label">Fin</label><input type="date" class="form-control" name="end_date"></div>
+        <div class="col-md-2"><label class="form-label">Fin du contrat (CDD)</label><input type="date" class="form-control" name="end_date"></div>
         <div class="col-md-2"><label class="form-label">Fin d’essai</label><input type="date" class="form-control" name="trial_end_date"></div>
         <div class="col-md-3"><label class="form-label">Poste</label><input class="form-control" name="job_title" value="<?= esc($employee['job_title'] ?? '') ?>"></div>
         <div class="col-md-3"><label class="form-label">Catégorie</label><select class="form-select" name="category_id"><option value="">—</option><?php foreach ($categories as $category): ?><option value="<?= (int) $category['id'] ?>"><?= esc($category['label']) ?></option><?php endforeach ?></select></div>
@@ -148,4 +148,5 @@ $currentGroup = $context['group'] ?? [];
         </tbody></table></div>
     </div></div>
 </div>
+<?= view('contracts/term_script') ?>
 <?= $this->endSection() ?>

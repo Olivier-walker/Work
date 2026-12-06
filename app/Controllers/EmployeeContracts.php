@@ -11,6 +11,7 @@ class EmployeeContracts extends BaseController
     public function employees()
     {
         $context = new WorkspaceContext();
+        \App\Libraries\StatusSync::run($context);
         $employeeId = $context->employeeId();
         if (! $context->can('employees.view') && ! $employeeId) {
             return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
@@ -20,16 +21,24 @@ class EmployeeContracts extends BaseController
             $rows = array_values(array_filter($rows, static fn (array $row): bool => (int) $row['id'] === $employeeId));
         }
 
+        $service = new EmployeeContractService($context->db());
+        $canHire = $context->can('employees.manage') && $context->can('contracts.manage');
+
         return view('employees/index', [
             'title' => 'Employés',
             'employees' => $rows,
             'canManage' => $context->can('employees.manage'),
+            'canHire' => $canHire,
+            'contractTypes' => $canHire ? $service->contractTypes() : [],
+            'categories' => $canHire ? $service->categories() : [],
+            'groups' => $canHire ? $service->groups() : [],
         ]);
     }
 
     public function employee(int $id)
     {
         $context = new WorkspaceContext();
+        \App\Libraries\StatusSync::run($context);
         $canManage = $context->can('employees.manage');
         if (! $context->can('employees.view') && $context->employeeId() !== $id) {
             return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
@@ -60,16 +69,58 @@ class EmployeeContracts extends BaseController
         if (! $context->can('employees.manage')) {
             return $this->failure('Vous ne disposez pas des droits nécessaires.');
         }
-        if (! $this->validate($this->employeeRules())) {
+        $withContract = (int) $this->request->getPost('contract_type_id') > 0;
+        if ($withContract && ! $context->can('contracts.manage')) {
+            return $this->failure('Vous ne disposez pas des droits nécessaires pour créer le contrat.');
+        }
+        $rules = $this->employeeRules();
+        if ($withContract) {
+            // L'embauche se fait dans la même saisie : le contrat commence à la date d'embauche.
+            $rules += [
+                'contract_type_id' => 'required|is_natural_no_zero', 'end_date' => 'permit_empty|valid_date[Y-m-d]',
+                'trial_end_date' => 'permit_empty|valid_date[Y-m-d]', 'category_id' => 'permit_empty|is_natural_no_zero',
+                'group_id' => 'permit_empty|is_natural_no_zero', 'base_salary' => 'required|decimal|greater_than_equal_to[0]',
+                'weekly_hours' => 'permit_empty|decimal|greater_than[0]|less_than_equal_to[168]',
+            ];
+        }
+        if (! $this->validate($rules)) {
             return $this->failure(implode(' ', $this->validator->getErrors()), true);
         }
+        if ($withContract && (($this->request->getPost('category_id') ? 1 : 0) !== ($this->request->getPost('group_id') ? 1 : 0))) {
+            return $this->failure('Choisissez la catégorie et le groupe ensemble, ou aucun des deux.', true);
+        }
+        if ($withContract) {
+            try {
+                $this->contractData(trim((string) $this->request->getPost('hire_date')));
+            } catch (\InvalidArgumentException $error) {
+                return $this->failure($error->getMessage(), true);
+            }
+        }
         try {
-            $id = (new EmployeeContractService($context->db()))->createEmployee($context->organizationId(), $this->employeeData());
+            $service = new EmployeeContractService($context->db());
+            $id = $service->createEmployee($context->organizationId(), $this->employeeData());
             $context->audit('employee.created', 'employees', $id);
-            return redirect()->to('/employes/' . $id)->with('success', 'Fiche salarié créée. Complétez le dossier d’embauche depuis cette fiche.');
         } catch (\Throwable $error) {
             log_message('error', 'Employee creation failed: {message}', ['message' => $error->getMessage()]);
-            return $this->failure('Création impossible. Vérifiez le matricule et les données saisies.');
+            return $this->failure('Création impossible. Vérifiez le matricule (déjà utilisé ?) et les données saisies.', true);
+        }
+        if (! $withContract) {
+            return redirect()->to('/employes/' . $id)->with('success', 'Fiche salarié créée. Complétez le dossier d’embauche depuis cette fiche.');
+        }
+        try {
+            $data = $this->contractData(trim((string) $this->request->getPost('hire_date')));
+            if ($data['reference'] === '') {
+                $data['reference'] = 'CT-' . substr($data['start_date'], 0, 4) . '-' . trim((string) $this->request->getPost('matricule'));
+            }
+            if (! $data['job_title']) {
+                $data['job_title'] = $this->nullablePost('job_title');
+            }
+            $contractId = $service->onboard($id, $context->organizationId(), $context->userId(), $data);
+            $context->audit('employee.onboarded', 'contracts', $contractId);
+            return redirect()->to('/contrats/' . $contractId)->with('success', 'Salarié créé avec son contrat brouillon, son salaire et son groupe. Le contrat est à signer par les deux parties.');
+        } catch (\Throwable $error) {
+            log_message('error', 'Onboarding at creation failed: {message}', ['message' => $error->getMessage()]);
+            return redirect()->to('/employes/' . $id)->with('error', 'La fiche est créée, mais le contrat n’a pas pu l’être : ' . $error->getMessage() . ' Complétez le dossier d’embauche ci-dessous.');
         }
     }
 
@@ -169,6 +220,7 @@ class EmployeeContracts extends BaseController
     public function contracts()
     {
         $context = new WorkspaceContext();
+        \App\Libraries\StatusSync::run($context);
         $employeeId = $context->employeeId();
         if (! $context->can('contracts.view') && ! $employeeId) {
             return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
@@ -189,6 +241,7 @@ class EmployeeContracts extends BaseController
     public function contract(int $id)
     {
         $context = new WorkspaceContext();
+        \App\Libraries\StatusSync::run($context);
         if (! $context->can('contracts.view') && ! $context->employeeId()) {
             return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
         }
@@ -338,9 +391,11 @@ class EmployeeContracts extends BaseController
             return $this->failure('Confirmez votre intention de signer.', true, $target ?: '/contrats');
         }
         try {
+            $visible = \App\Libraries\SignatureImage::fromRequest($this->request);
             (new EmployeeContractService($context->db()))->sign(
                 $id, $type, $party, $context->organizationId(), $context->userId(), $context->employeeId(),
-                service('request')->getIPAddress(), substr((string) service('request')->getUserAgent(), 0, 255)
+                service('request')->getIPAddress(), substr((string) service('request')->getUserAgent(), 0, 255),
+                $visible['name'], $visible['image']
             );
             $context->audit($type . '.signed.' . $party, $type === 'contract' ? 'contracts' : 'contract_amendments', $id);
             if ($party === 'employer') {
@@ -504,7 +559,7 @@ class EmployeeContracts extends BaseController
             'email' => 'permit_empty|valid_email|max_length[190]', 'phone' => 'permit_empty|max_length[40]',
             'birth_date' => 'permit_empty|valid_date[Y-m-d]', 'address' => 'permit_empty|max_length[5000]',
             'job_title' => 'permit_empty|max_length[150]', 'department' => 'permit_empty|max_length[120]',
-            'hire_date' => 'required|valid_date[Y-m-d]', 'status' => 'required|in_list[active,on_leave,resigned,terminated]',
+            'hire_date' => 'required|valid_date[Y-m-d]',
             'manager_id' => 'permit_empty|is_natural_no_zero',
         ];
         if ($creating) {
@@ -515,7 +570,7 @@ class EmployeeContracts extends BaseController
 
     private function employeeData(bool $creating = true): array
     {
-        $fields = ['first_name', 'last_name', 'email', 'phone', 'birth_date', 'address', 'job_title', 'department', 'hire_date', 'status'];
+        $fields = ['first_name', 'last_name', 'email', 'phone', 'birth_date', 'address', 'job_title', 'department', 'hire_date'];
         if ($creating) {
             $fields[] = 'matricule';
         }
@@ -526,6 +581,7 @@ class EmployeeContracts extends BaseController
         }
         if ($creating) {
             $data['matricule'] = trim((string) $this->request->getPost('matricule'));
+            $data['status'] = 'active'; // le statut évolue ensuite automatiquement
         }
         return $data;
     }
@@ -548,13 +604,31 @@ class EmployeeContracts extends BaseController
         ];
     }
 
-    private function contractData(): array
+    private function contractData(?string $startOverride = null): array
     {
+        $typeId = (int) $this->request->getPost('contract_type_id');
+        $type = db_connect()->table('contract_types')->where('id', $typeId)->get()->getRowArray();
+        if (! $type) {
+            throw new \InvalidArgumentException('Type de contrat inconnu.');
+        }
+        $start = $startOverride ?? trim((string) $this->request->getPost('start_date'));
+        $end = $this->nullablePost('end_date');
+        if ((int) $type['is_fixed_term'] === 1) {
+            if ($end === null) {
+                throw new \InvalidArgumentException('La date de fin est obligatoire pour un contrat à durée déterminée (' . $type['label'] . ').');
+            }
+            if ($start !== '' && $end <= $start) {
+                throw new \InvalidArgumentException('La date de fin doit être postérieure à la date de début.');
+            }
+        } else {
+            $end = null; // contrat à durée indéterminée : pas de date de fin
+        }
+
         return [
-            'contract_type_id' => (int) $this->request->getPost('contract_type_id'),
+            'contract_type_id' => $typeId,
             'reference' => trim((string) $this->request->getPost('reference')),
-            'start_date' => trim((string) $this->request->getPost('start_date')),
-            'end_date' => $this->nullablePost('end_date'),
+            'start_date' => $start,
+            'end_date' => $end,
             'trial_end_date' => $this->nullablePost('trial_end_date'),
             'job_title' => $this->nullablePost('job_title'),
             'category_id' => $this->request->getPost('category_id') ?: null,

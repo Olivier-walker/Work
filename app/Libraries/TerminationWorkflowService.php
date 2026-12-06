@@ -23,7 +23,7 @@ class TerminationWorkflowService
     public function employees(): array
     {
         return $this->db->table('employees')
-            ->select('id, matricule, first_name, last_name')
+            ->select("id, matricule, first_name, last_name, (SELECT COUNT(*) FROM contracts c WHERE c.employee_id = employees.id AND c.status IN ('active','suspended')) AS active_contracts", false)
             ->where('organization_id', $this->organizationId)
             ->whereIn('status', ['active', 'on_leave'])
             ->orderBy('last_name')->orderBy('first_name')
@@ -63,6 +63,19 @@ class TerminationWorkflowService
                     'to_confirm' => $rule === null || (bool) $rule['to_confirm'],
                 ];
             }
+            $row['dispute'] = null;
+            if ($row['dispute_id']) {
+                $row['dispute'] = $this->db->table('classification_disputes d')
+                    ->select('d.status, d.decided_on, d.decision_reference, d.decision_group_id, g.label AS decision_group_label, g.group_number AS decision_group_number')
+                    ->join('category_groups g', 'g.id = d.decision_group_id', 'left')
+                    ->where('d.id', $row['dispute_id'])->where('d.organization_id', $this->organizationId)
+                    ->get()->getRowArray();
+            }
+            $row['recalculation_ready'] = $row['dispute'] !== null
+                && $row['dispute']['status'] === 'decided'
+                && $row['dispute']['decision_group_id']
+                && $row['decision_group_id'] === null
+                && ! in_array($row['status'], ['closed', 'cancelled'], true);
             $row['settlements'] = $this->db->table('final_settlements')
                 ->where('termination_id', $row['id'])
                 ->orderBy('scenario')
@@ -77,6 +90,17 @@ class TerminationWorkflowService
                 ->where('td.termination_id', $row['id'])
                 ->orderBy('td.id')
                 ->get()->getResultArray();
+            foreach ($row['documents'] as &$termDoc) {
+                $termDoc['signatures'] = $this->db->table('electronic_signatures')
+                    ->where('signable_type', 'termination_document')->where('signable_id', $termDoc['id'])
+                    ->orderBy('signed_at')->get()->getResultArray();
+                $termDoc['signed_roles'] = array_column($termDoc['signatures'], 'signer_role');
+            }
+            unset($termDoc);
+            $row['vault_documents'] = $this->db->table('documents')->select('id, title, doc_type')
+                ->where('organization_id', $this->organizationId)->where('employee_id', $row['employee_id'])
+                ->groupStart()->where('contract_id', $row['contract_id'])->orWhere('contract_id IS NULL', null, false)->groupEnd()
+                ->orderBy('id', 'DESC')->limit(50)->get()->getResultArray();
         }
         unset($row);
 
@@ -419,24 +443,226 @@ class TerminationWorkflowService
         return $id;
     }
 
-    public function updateStatus(int $terminationId, string $status): void
+    /** Transitions autorisées entre statuts d'un dossier de fin de contrat. */
+    public const TRANSITIONS = [
+        'draft' => ['notice_running', 'cancelled'],
+        'notice_running' => ['contested', 'settled', 'cancelled'],
+        'contested' => ['notice_running', 'settled', 'cancelled'],
+        'settled' => ['closed'],
+        'closed' => [],
+        'cancelled' => [],
+    ];
+
+    /** Clôturer ou annuler engage l'employeur : réservé aux personnes pouvant signer. */
+    public static function allowedStatuses(string $current, bool $canFinalize): array
     {
-        $termination = $this->termination($terminationId);
-        $allowed = ['draft', 'notice_running', 'contested', 'settled', 'closed', 'cancelled'];
-        if (! in_array($status, $allowed, true)) {
-            throw new InvalidArgumentException('Statut de fin de contrat invalide.');
-        }
-        if ($termination['status'] === 'closed' && $status !== 'closed') {
-            throw new InvalidArgumentException('Un dossier clôturé ne peut plus être modifié.');
+        $list = self::TRANSITIONS[$current] ?? [];
+        if (! $canFinalize) {
+            $list = array_values(array_diff($list, ['closed', 'cancelled']));
         }
 
-        $this->db->table('contract_terminations')
-            ->where('id', $terminationId)
+        return $list;
+    }
+
+    /**
+     * Le statut d'un dossier est automatique (voir StatusSync). Seule l'annulation reste une décision humaine,
+     * réservée aux personnes habilitées à signer.
+     */
+    public function updateStatus(int $terminationId, string $status, bool $canFinalize = false): void
+    {
+        $termination = $this->termination($terminationId);
+        if ($status !== 'cancelled') {
+            throw new InvalidArgumentException('Le statut du dossier est automatique : seule l’annulation peut être demandée.');
+        }
+        if (! $canFinalize) {
+            throw new InvalidArgumentException('Seule une personne habilitée à signer peut annuler un dossier.');
+        }
+        if (in_array($termination['status'], ['closed', 'cancelled'], true)) {
+            throw new InvalidArgumentException('Ce dossier est déjà ' . ($termination['status'] === 'closed' ? 'clôturé' : 'annulé') . '.');
+        }
+        $this->db->table('contract_terminations')->where('id', $terminationId)
             ->where('organization_id', $this->organizationId)
-            ->update(['status' => $status, 'updated_at' => date('Y-m-d H:i:s')]);
-        $this->context->audit('termination.status_changed', 'contract_termination', $terminationId, [
-            'status' => $termination['status'],
-        ], ['status' => $status]);
+            ->update(['status' => 'cancelled', 'updated_at' => date('Y-m-d H:i:s')]);
+        $this->context->audit('termination.cancelled', 'contract_termination', $terminationId, ['status' => $termination['status']], ['status' => 'cancelled']);
+    }
+
+    /** Demande de signature : le document original du coffre-fort doit être associé. */
+    public function requestDocumentSignature(int $termDocId): void
+    {
+        $doc = $this->terminationDocument($termDocId);
+        if ($doc['status'] !== 'draft') {
+            throw new InvalidArgumentException('La signature de ce document est déjà demandée ou terminée.');
+        }
+        if (! $doc['document_id']) {
+            throw new InvalidArgumentException('Associez d’abord le document original du coffre-fort.');
+        }
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('termination_documents')->where('id', $termDocId)
+            ->update(['status' => 'awaiting_signature', 'signature_requested_at' => $now, 'updated_at' => $now]);
+        $this->context->audit('termination.signature_requested', 'termination_document', $termDocId);
+
+        $employee = $this->db->table('employees')->where('id', $doc['employee_id'])->get()->getRowArray();
+        if ($employee && ! empty($employee['user_id'])) {
+            try {
+                (new NotificationService($this->db))->notify(
+                    (int) $employee['user_id'], 'termination.signature_requested',
+                    'Un document de fin de contrat attend votre signature.',
+                    $this->organizationId, 'Document de fin de contrat à signer', '/fins-contrat', 'termination_document', $termDocId
+                );
+            } catch (\Throwable $e) {
+                log_message('warning', 'Notification de signature non envoyée : {m}', ['m' => $e->getMessage()]);
+            }
+        }
+    }
+
+    public function signDocument(int $termDocId, string $party, int $userId, ?string $ip, ?string $agent, ?string $signerName = null, ?string $signatureImage = null): string
+    {
+        if (! in_array($party, ['employer', 'employee'], true)) {
+            throw new InvalidArgumentException('Partie de signature non valide.');
+        }
+        $doc = $this->terminationDocument($termDocId);
+        if ($doc['status'] !== 'awaiting_signature') {
+            throw new InvalidArgumentException('Ce document n’est pas en attente de signature.');
+        }
+        $employee = $this->db->table('employees')->where('id', $doc['employee_id'])->get()->getRowArray();
+        $employeeUser = (int) ($employee['user_id'] ?? 0);
+        if ($party === 'employee' && $employeeUser !== $userId) {
+            throw new InvalidArgumentException('Seul le salarié concerné peut signer en tant que salarié.');
+        }
+        if ($party === 'employer' && $employeeUser === $userId) {
+            throw new InvalidArgumentException('Le salarié ne peut pas signer pour l’employeur.');
+        }
+        $signatures = $this->db->table('electronic_signatures')
+            ->where('signable_type', 'termination_document')->where('signable_id', $termDocId);
+        if ((clone $signatures)->where('signer_role', $party)->countAllResults()) {
+            throw new InvalidArgumentException('Cette partie a déjà signé.');
+        }
+        if ($this->db->table('electronic_signatures')->where('signable_type', 'termination_document')
+            ->where('signable_id', $termDocId)->where('signer_user_id', $userId)->countAllResults()) {
+            throw new InvalidArgumentException('Les deux parties doivent être représentées par des comptes distincts.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $original = $this->db->table('documents')->where('id', $doc['document_id'])->get()->getRowArray();
+        $documentHash = (string) ($original['sha256'] ?? '') !== ''
+            ? (string) $original['sha256']
+            : hash('sha256', implode('|', ['termination_document', $termDocId, $doc['document_id'], $original['title'] ?? '']));
+        $this->db->transStart();
+        $this->db->table('electronic_signatures')->insert([
+            'signable_type' => 'termination_document', 'signable_id' => $termDocId, 'document_id' => $doc['document_id'],
+            'signer_user_id' => $userId, 'signer_role' => $party, 'method' => $signatureImage ? 'drawn' : 'typed', 'signed_at' => $now,
+            'signer_name' => $signerName, 'signature_image' => $signatureImage,
+            'document_hash' => $documentHash,
+            'signature_hash' => hash('sha256', implode('|', ['termination_document', $termDocId, $party, $userId, $now, $documentHash])),
+            'ip_address' => $ip, 'user_agent' => $agent === null ? null : mb_substr($agent, 0, 255), 'created_at' => $now,
+        ]);
+        $roles = array_column($this->db->table('electronic_signatures')->select('signer_role')
+            ->where('signable_type', 'termination_document')->where('signable_id', $termDocId)->get()->getResultArray(), 'signer_role');
+        $both = in_array('employer', $roles, true) && in_array('employee', $roles, true);
+        if ($both) {
+            $this->db->table('termination_documents')->where('id', $termDocId)
+                ->update(['status' => 'signed', 'signed_at' => $now, 'updated_at' => $now]);
+        }
+        $this->db->transComplete();
+        if (! $this->db->transStatus()) {
+            throw new RuntimeException('La signature n’a pas pu être enregistrée.');
+        }
+        $this->context->audit('termination.document_signed.' . $party, 'termination_document', $termDocId);
+
+        return $both ? 'signed' : 'awaiting_signature';
+    }
+
+    /** Documents de fin de contrat à signer par ce salarié. */
+    public function documentsToSignFor(int $employeeId): array
+    {
+        return $this->db->table('termination_documents td')
+            ->select('td.id, td.doc_type, td.status, d.title, t.employee_id')
+            ->join('contract_terminations t', 't.id = td.termination_id')
+            ->join('documents d', 'd.id = td.document_id', 'left')
+            ->where('t.organization_id', $this->organizationId)->where('t.employee_id', $employeeId)
+            ->where('td.status', 'awaiting_signature')->get()->getResultArray();
+    }
+
+    /** @return array<string,mixed> */
+    private function terminationDocument(int $termDocId): array
+    {
+        $doc = $this->db->table('termination_documents td')
+            ->select('td.*, t.employee_id, t.organization_id')
+            ->join('contract_terminations t', 't.id = td.termination_id')
+            ->where('td.id', $termDocId)->where('t.organization_id', $this->organizationId)
+            ->get()->getRowArray();
+        if (! $doc) {
+            throw new InvalidArgumentException('Document introuvable dans cette organisation.');
+        }
+
+        return $doc;
+    }
+
+    /**
+     * Recalcul explicite du préavis après une décision officielle de classification.
+     * Les valeurs d'avant la décision (scénarios employeur / salarié) restent sur le dossier ;
+     * les valeurs précédentes sont aussi conservées dans le journal d'audit.
+     */
+    public function recalculateAfterDecision(int $terminationId): array
+    {
+        $this->db->transBegin();
+        try {
+            $termination = $this->termination($terminationId, true);
+            if (in_array($termination['status'], ['closed', 'cancelled'], true)) {
+                throw new InvalidArgumentException('Un dossier clôturé ou annulé ne peut plus être recalculé.');
+            }
+            if ($termination['decision_group_id'] !== null) {
+                throw new InvalidArgumentException('Ce dossier a déjà été recalculé après la décision.');
+            }
+            $dispute = $termination['dispute_id']
+                ? $this->db->table('classification_disputes')->where('id', $termination['dispute_id'])
+                    ->where('organization_id', $this->organizationId)->get()->getRowArray()
+                : null;
+            if (! $dispute || $dispute['status'] !== 'decided' || ! $dispute['decision_group_id']) {
+                throw new InvalidArgumentException('Aucune décision officielle enregistrée pour ce dossier : recalcul impossible.');
+            }
+            $group = $this->db->table('category_groups')->where('id', $dispute['decision_group_id'])->get()->getRowArray();
+            if (! $group) {
+                throw new InvalidArgumentException('Groupe de décision introuvable.');
+            }
+            $employee = $this->db->table('employees')->where('id', $termination['employee_id'])
+                ->where('organization_id', $this->organizationId)->get()->getRowArray();
+            if (! $employee || ! $termination['letter_received_on']) {
+                throw new InvalidArgumentException('Données du dossier incomplètes pour recalculer.');
+            }
+            $months = self::completedMonths($employee['hire_date'], $termination['letter_received_on']);
+            $scenario = $this->noticeScenario((int) $group['group_number'], (int) $group['category_id'], $months, $termination['letter_received_on'], 'resignation');
+            if ($scenario['notice_days'] === null) {
+                throw new InvalidArgumentException('Aucune règle de préavis n’est configurée pour le groupe décidé (' . $group['label'] . ') : recalcul impossible.');
+            }
+
+            $old = [
+                'group_id_used' => $termination['group_id_used'], 'group_status' => $termination['group_status'],
+                'notice_days' => $termination['notice_days'], 'notice_end_date' => $termination['notice_end_date'],
+                'notice_days_employer' => $termination['notice_days_employer'], 'notice_days_employee' => $termination['notice_days_employee'],
+                'status' => $termination['status'],
+            ];
+            $new = [
+                'decision_group_id' => (int) $group['id'], 'group_id_used' => (int) $group['id'], 'group_status' => 'confirmed',
+                'notice_days' => $scenario['notice_days'], 'notice_end_date' => $scenario['notice_end_date'],
+                'last_working_day' => $scenario['notice_end_date'],
+                'status' => $termination['status'] === 'contested' ? 'notice_running' : $termination['status'],
+                'updated_at' => date('Y-m-d H:i:s'),
+            ];
+            $this->db->table('contract_terminations')->where('id', $terminationId)
+                ->where('organization_id', $this->organizationId)->update($new);
+            $this->saveCalculation((int) $termination['employee_id'], 'notice_period', [
+                'termination_id' => $terminationId, 'recalculated_after_decision' => true,
+                'decision_reference' => $dispute['decision_reference'], 'group_number' => (int) $group['group_number'],
+            ], ['previous' => $old, 'recalculated' => $new, 'scenario' => $scenario], 'confirmed');
+            $this->context->audit('termination.recalculated_after_decision', 'contract_termination', $terminationId, $old, $new);
+            $this->db->transCommit();
+
+            return ['notice_days' => $scenario['notice_days'], 'notice_end_date' => $scenario['notice_end_date'], 'to_confirm' => $scenario['to_confirm'], 'group_label' => $group['label']];
+        } catch (\Throwable $error) {
+            $this->db->transRollback();
+            throw $error;
+        }
     }
 
     public function settlementLines(int $terminationId, int $settlementId): array
@@ -467,7 +693,7 @@ class TerminationWorkflowService
             ->orderBy('start_date', 'DESC')
             ->get()->getRowArray();
         if (! $contract) {
-            throw new InvalidArgumentException('Aucun contrat actif ou suspendu trouvé pour cet employé.');
+            throw new InvalidArgumentException('Aucun contrat actif pour cet employé : son contrat doit d’abord être signé par les deux parties (menu Contrats, bloc « Signatures du contrat »).');
         }
 
         return [

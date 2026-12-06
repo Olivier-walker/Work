@@ -12,6 +12,7 @@ class TerminationWorkflow extends BaseController
     public function index()
     {
         $context = new WorkspaceContext();
+        \App\Libraries\StatusSync::run($context);
         $canManageTerminations = $context->can('terminations.manage');
         $canSimulate = $context->can('simulators.use');
         if (! $canManageTerminations && ! $canSimulate) {
@@ -33,6 +34,9 @@ class TerminationWorkflow extends BaseController
                 'terminations' => $canManageTerminations ? $service->terminations() : [],
                 'canManageTerminations' => $canManageTerminations,
                 'canSimulate' => $canSimulate,
+                'canSign' => $context->can('contracts.sign'),
+                'currentEmployeeId' => $context->employeeId(),
+                'myDocuments' => $context->employeeId() ? $service->documentsToSignFor((int) $context->employeeId()) : [],
             ]);
         } catch (Throwable $exception) {
             log_message('error', 'Termination workflow page failed: {message}', ['message' => $exception->getMessage()]);
@@ -156,13 +160,77 @@ class TerminationWorkflow extends BaseController
                 return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
             }
             $service = new TerminationWorkflowService($context);
-            $service->updateStatus($terminationId, $this->postString('status'));
+            $service->updateStatus($terminationId, $this->postString('status'), $context->can('contracts.sign'));
             return redirect()->to('/fins-contrat')->with('success', 'Statut mis à jour.');
         } catch (InvalidArgumentException $exception) {
             return redirect()->back()->withInput()->with('error', $exception->getMessage());
         } catch (Throwable $exception) {
             log_message('error', 'Termination status update failed: {message}', ['message' => $exception->getMessage()]);
             return redirect()->back()->withInput()->with('error', 'Le statut n’a pas pu être mis à jour.');
+        }
+    }
+
+    public function recalculate(int $terminationId)
+    {
+        try {
+            $context = new WorkspaceContext();
+            if (! $context->can('terminations.manage')) {
+                return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
+            }
+            $result = (new TerminationWorkflowService($context))->recalculateAfterDecision($terminationId);
+            return redirect()->to('/fins-contrat')->with('success', 'Préavis recalculé avec le groupe décidé (' . $result['group_label'] . ') : '
+                . $result['notice_days'] . ' jours, fin le ' . date('d/m/Y', strtotime($result['notice_end_date']))
+                . ($result['to_confirm'] ? ' — estimation, règle à confirmer.' : '.') . ' Les valeurs d’avant la décision restent consultables.');
+        } catch (InvalidArgumentException $exception) {
+            return redirect()->to('/fins-contrat')->with('error', $exception->getMessage());
+        } catch (Throwable $exception) {
+            log_message('error', 'Termination recalculation failed: {message}', ['message' => $exception->getMessage()]);
+            return redirect()->to('/fins-contrat')->with('error', 'Le recalcul a échoué.');
+        }
+    }
+
+    public function requestSignature(int $termDocId)
+    {
+        try {
+            $context = new WorkspaceContext();
+            if (! $context->can('terminations.manage')) {
+                return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
+            }
+            (new TerminationWorkflowService($context))->requestDocumentSignature($termDocId);
+            return redirect()->to('/fins-contrat')->with('success', 'Signature demandée aux deux parties.');
+        } catch (InvalidArgumentException $exception) {
+            return redirect()->to('/fins-contrat')->with('error', $exception->getMessage());
+        } catch (Throwable $exception) {
+            log_message('error', 'Termination signature request failed: {message}', ['message' => $exception->getMessage()]);
+            return redirect()->to('/fins-contrat')->with('error', 'La demande de signature a échoué.');
+        }
+    }
+
+    public function signDocument(int $termDocId, string $party)
+    {
+        try {
+            $context = new WorkspaceContext();
+            if ($party === 'employer' && ! ($context->can('terminations.manage') && $context->can('contracts.sign'))) {
+                return redirect()->to('/fins-contrat')->with('error', 'Vous ne disposez pas des droits nécessaires pour signer au nom de l’employeur.');
+            }
+            if ($party === 'employee' && $context->employeeId() === null) {
+                return redirect()->to('/fins-contrat')->with('error', 'Seul le salarié concerné peut signer en tant que salarié.');
+            }
+            if (! $this->validate(['acknowledgement' => 'required|in_list[yes]'])) {
+                return redirect()->to('/fins-contrat')->with('error', 'Confirmez votre intention de signer.');
+            }
+            $visible = \App\Libraries\SignatureImage::fromRequest($this->request);
+            $status = (new TerminationWorkflowService($context))->signDocument(
+                $termDocId, $party, $context->userId(), service('request')->getIPAddress(),
+                substr((string) service('request')->getUserAgent(), 0, 255), $visible['name'], $visible['image']
+            );
+            return redirect()->to('/fins-contrat')->with('success', $status === 'signed'
+                ? 'Document signé par les deux parties.' : 'Signature enregistrée ; en attente de l’autre partie.');
+        } catch (InvalidArgumentException $exception) {
+            return redirect()->to('/fins-contrat')->with('error', $exception->getMessage());
+        } catch (Throwable $exception) {
+            log_message('error', 'Termination document signature failed: {message}', ['message' => $exception->getMessage()]);
+            return redirect()->to('/fins-contrat')->with('error', 'La signature a échoué.');
         }
     }
 
