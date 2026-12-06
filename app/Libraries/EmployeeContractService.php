@@ -210,6 +210,10 @@ class EmployeeContractService
         $this->contract($contractId, $organizationId);
         $this->begin();
         try {
+            if ($this->db->table('electronic_signatures')->where('signable_type', 'contract')
+                ->where('signable_id', $contractId)->countAllResults()) {
+                throw new \InvalidArgumentException('Le contrat a déjà été signé. Utilisez un avenant pour modifier ses termes.');
+            }
             $versionId = $this->createVersionRow($contractId, $userId, $content, $summary);
             $this->db->table('contracts')->where('id', $contractId)->where('organization_id', $organizationId)
                 ->update(['current_version_id' => $versionId, 'updated_at' => date('Y-m-d H:i:s')]);
@@ -223,10 +227,16 @@ class EmployeeContractService
 
     public function addClause(int $contractId, int $versionId, int $organizationId, array $clause): void
     {
-        $this->contract($contractId, $organizationId);
+        $contract = $this->contract($contractId, $organizationId);
         $version = $this->db->table('contract_versions')->where('id', $versionId)->where('contract_id', $contractId)->get()->getRowArray();
         if (! $version) {
             throw new \InvalidArgumentException('Version de contrat introuvable.');
+        }
+        if ((int) ($contract['current_version_id'] ?? 0) !== $versionId) {
+            throw new \InvalidArgumentException('Les clauses ne peuvent être ajoutées qu’à la version courante.');
+        }
+        if (! empty($version['pdf_document_id'])) {
+            throw new \InvalidArgumentException('Cette version possède déjà un PDF immuable. Créez une nouvelle version pour ajouter ou modifier des clauses.');
         }
         $clause['contract_version_id'] = $versionId;
         $clause['created_at'] = date('Y-m-d H:i:s');
@@ -239,11 +249,12 @@ class EmployeeContractService
         $contract = $this->contract($contractId, $organizationId);
         $number = (int) $this->db->table('contract_amendments')->selectMax('amendment_number', 'max_number')
             ->where('contract_id', $contractId)->get()->getRow('max_number');
+        $effectiveTerms = $this->contractTermsAtDate($contractId, $organizationId, $data['effective_date']);
         $new = [
-            'job_title' => $data['new_job_title'] ?: $contract['job_title'],
-            'salary' => $data['new_salary'] !== null ? (float) $data['new_salary'] : (float) $contract['base_salary'],
-            'category_id' => $data['new_category_id'] ?: $contract['category_id'],
-            'group_id' => $data['new_group_id'] ?: $contract['group_id'],
+            'job_title' => $data['new_job_title'] ?: $effectiveTerms['job_title'],
+            'salary' => $data['new_salary'] !== null ? (float) $data['new_salary'] : (float) $effectiveTerms['base_salary'],
+            'category_id' => $data['new_category_id'] ?: $effectiveTerms['category_id'],
+            'group_id' => $data['new_group_id'] ?: $effectiveTerms['group_id'],
         ];
         if (($data['new_category_id'] || $data['new_group_id']) && (! $new['category_id'] || ! $new['group_id'])) {
             throw new \InvalidArgumentException('Une classification nécessite une catégorie et un groupe.');
@@ -260,7 +271,7 @@ class EmployeeContractService
             'new_salary' => $data['new_salary'],
             'new_category_id' => $data['new_category_id'],
             'new_group_id' => $data['new_group_id'],
-            'old_values' => json_encode(['job_title' => $contract['job_title'], 'salary' => $contract['base_salary'], 'category_id' => $contract['category_id'], 'group_id' => $contract['group_id']], JSON_THROW_ON_ERROR),
+            'old_values' => json_encode(['job_title' => $effectiveTerms['job_title'], 'salary' => $effectiveTerms['base_salary'], 'category_id' => $effectiveTerms['category_id'], 'group_id' => $effectiveTerms['group_id']], JSON_THROW_ON_ERROR),
             'new_values' => json_encode($new, JSON_THROW_ON_ERROR),
             'reason' => $data['reason'],
             'status' => 'pending_signature',
@@ -272,34 +283,77 @@ class EmployeeContractService
 
     public function sign(int $signableId, string $type, string $party, int $organizationId, int $userId, ?int $employeeId, ?string $ip, ?string $agent): void
     {
-        if (! in_array($type, ['contract', 'amendment'], true) || ! in_array($party, ['employer', 'employee'], true)) {
+        if (! in_array($type, ['contract', 'amendment', 'termination_document', 'leave_confirmation'], true)
+            || ! in_array($party, ['employer', 'employee'], true)
+            || ($type === 'leave_confirmation' && $party !== 'employee')) {
             throw new \InvalidArgumentException('Type de signature non valide.');
         }
-        if ($party === 'employer') {
-            if ($type === 'contract') {
-                $contract = $this->contract($signableId, $organizationId);
-                $targetEmployeeId = (int) $contract['employee_id'];
-            } else {
-                $targetEmployeeId = $this->amendmentEmployee($signableId, $organizationId);
+        $signerRole = $party;
+        $signingDocumentId = null;
+        if ($type === 'contract') {
+            $contract = $this->contract($signableId, $organizationId);
+            $targetEmployeeId = (int) $contract['employee_id'];
+            $version = $this->db->table('contract_versions')->where('id', $contract['current_version_id'] ?? 0)
+                ->where('contract_id', $signableId)->get()->getRowArray();
+            $signingDocumentId = (int) ($version['pdf_document_id'] ?? 0);
+            if ($signingDocumentId < 1) {
+                throw new \InvalidArgumentException('Générez le PDF de la version courante avant toute signature.');
             }
-            $signerRole = 'employer';
+        } elseif ($type === 'amendment') {
+            $targetEmployeeId = $this->amendmentEmployee($signableId, $organizationId);
+            $amendmentDocument = $this->db->table('contract_amendments a')
+                ->select('a.document_id')->join('contracts c', 'c.id = a.contract_id')
+                ->where('a.id', $signableId)->where('c.organization_id', $organizationId)
+                ->get()->getRowArray();
+            $signingDocumentId = (int) ($amendmentDocument['document_id'] ?? 0);
+            if ($signingDocumentId < 1) {
+                throw new \InvalidArgumentException('Générez le PDF de l’avenant avant toute signature.');
+            }
+        } elseif ($type === 'termination_document') {
+            $document = $this->db->table('termination_documents td')
+                ->select('ct.employee_id, td.status, td.signature_requested_at, td.document_id')
+                ->join('contract_terminations ct', 'ct.id = td.termination_id')
+                ->where('td.id', $signableId)->where('ct.organization_id', $organizationId)
+                ->get()->getRowArray();
+            if (! $document || $document['status'] !== 'awaiting_signature'
+                || empty($document['signature_requested_at']) || empty($document['document_id'])) {
+                throw new \InvalidArgumentException('Ce document de fin de contrat n’est pas prêt à être signé.');
+            }
+            $targetEmployeeId = (int) $document['employee_id'];
+            $signingDocumentId = (int) $document['document_id'];
         } else {
+            $confirmation = $this->db->table('leave_confirmations lc')
+                ->select('lc.employee_id, lc.status, lr.status AS leave_status')
+                ->join('leave_requests lr', 'lr.id = lc.leave_request_id')
+                ->where('lc.id', $signableId)->where('lc.organization_id', $organizationId)
+                ->get()->getRowArray();
+            if (! $confirmation || $confirmation['status'] !== 'pending_signature'
+                || $confirmation['leave_status'] !== 'approved') {
+                throw new \InvalidArgumentException('Cette confirmation de congé n’est pas disponible pour signature.');
+            }
+            $targetEmployeeId = (int) $confirmation['employee_id'];
+        }
+        if ($party === 'employee') {
             if (! $employeeId) {
                 throw new \InvalidArgumentException('Aucun dossier salarié n’est lié à votre compte.');
             }
-            $targetEmployeeId = $employeeId;
-            $signerRole = 'employee';
+            if ($targetEmployeeId !== $employeeId) {
+                throw new \InvalidArgumentException('Ce document ne concerne pas votre dossier salarié.');
+            }
         }
         $target = $this->requireEmployee($targetEmployeeId, $organizationId);
         if ($party === 'employee' && (int) ($target['user_id'] ?? 0) !== $userId) {
             throw new \InvalidArgumentException('Seul le compte lié à ce dossier salarié peut signer en tant que salarié.');
+        }
+        if ($party === 'employer' && ! in_array($type, ['contract', 'amendment', 'termination_document'], true)) {
+            throw new \InvalidArgumentException('Cette partie ne peut pas signer ce document.');
         }
         if ($type === 'contract') {
             $contract = $this->contract($signableId, $organizationId);
             if ((int) $contract['employee_id'] !== $targetEmployeeId || $contract['status'] === 'ended') {
                 throw new \InvalidArgumentException('Ce contrat ne peut pas être signé dans ce contexte.');
             }
-        } else {
+        } elseif ($type === 'amendment') {
             $this->requirePendingAmendment($signableId, $organizationId, $targetEmployeeId);
         }
 
@@ -311,16 +365,29 @@ class EmployeeContractService
             if ($alreadySigned) {
                 throw new \InvalidArgumentException('Cette partie a déjà enregistré sa signature.');
             }
-            if ($this->db->table('electronic_signatures')
+            if (in_array($type, ['contract', 'amendment', 'termination_document'], true)
+                && $this->db->table('electronic_signatures')
                 ->where('signable_type', $type)->where('signable_id', $signableId)
                 ->where('signer_user_id', $userId)->countAllResults()) {
                 throw new \InvalidArgumentException('Les deux parties doivent être représentées par des comptes distincts.');
             }
             $documentHash = $this->signableHash($type, $signableId, $organizationId);
+            if (! $documentHash) {
+                throw new \InvalidArgumentException('Le contenu du document à signer est introuvable.');
+            }
+            $existingSignatures = $this->db->table('electronic_signatures')
+                ->select('document_hash')->where('signable_type', $type)->where('signable_id', $signableId)
+                ->get()->getResultArray();
+            foreach ($existingSignatures as $existingSignature) {
+                if (! hash_equals((string) $existingSignature['document_hash'], $documentHash)) {
+                    throw new \InvalidArgumentException('Le document a changé depuis une signature précédente. Créez une nouvelle version avant de poursuivre.');
+                }
+            }
             $signedAt = date('Y-m-d H:i:s');
             $signatureHash = hash('sha256', implode('|', [$type, $signableId, $party, $userId, $signedAt, $documentHash ?? '']));
             $this->db->table('electronic_signatures')->insert([
                 'signable_type' => $type, 'signable_id' => $signableId, 'signer_user_id' => $userId,
+                'document_id' => $signingDocumentId,
                 'signer_role' => $signerRole, 'method' => 'typed', 'signed_at' => $signedAt,
                 'document_hash' => $documentHash, 'signature_hash' => $signatureHash,
                 'ip_address' => $ip, 'user_agent' => $agent, 'created_at' => $signedAt,
@@ -332,10 +399,8 @@ class EmployeeContractService
                     ->where('signable_id', $signableId)->whereIn('signer_role', ['employer', 'employee'])->countAllResults();
                 if ($signatureCount >= 2) {
                     $this->db->table('contracts')->where('id', $signableId)->update(['status' => 'active', 'signed_at' => $signedAt, 'updated_at' => $signedAt]);
-                } else {
-                    $this->db->table('contracts')->where('id', $signableId)->update(['status' => 'pending_signature', 'updated_at' => $signedAt]);
                 }
-            } else {
+            } elseif ($type === 'amendment') {
                 $this->db->table('amendment_signatures')->insert([
                     'amendment_id' => $signableId, 'party' => $party, 'signer_user_id' => $userId,
                     'electronic_signature_id' => $signatureId, 'signed_at' => $signedAt,
@@ -356,6 +421,29 @@ class EmployeeContractService
                 if ($status === 'signed') {
                     $this->applyAmendment($amendment, $targetEmployeeId, $organizationId, $userId);
                 }
+            } elseif ($type === 'termination_document') {
+                $field = $party === 'employer' ? 'employer_signed_at' : 'employee_signed_at';
+                $this->db->table('termination_documents')->where('id', $signableId)->update([
+                    $field => $signedAt,
+                    'updated_at' => $signedAt,
+                ]);
+                $parties = $this->db->table('electronic_signatures')->select('signer_role')
+                    ->where('signable_type', $type)->where('signable_id', $signableId)
+                    ->get()->getResultArray();
+                $signedParties = array_unique(array_column($parties, 'signer_role'));
+                if (in_array('employer', $signedParties, true) && in_array('employee', $signedParties, true)) {
+                    $this->db->table('termination_documents')->where('id', $signableId)->update([
+                        'status' => 'signed',
+                        'signed_at' => $signedAt,
+                        'updated_at' => $signedAt,
+                    ]);
+                }
+            } else {
+                $this->db->table('leave_confirmations')->where('id', $signableId)->update([
+                    'status' => 'signed',
+                    'signed_at' => $signedAt,
+                    'updated_at' => $signedAt,
+                ]);
             }
             $this->commit();
         } catch (\Throwable $error) {
@@ -396,6 +484,17 @@ class EmployeeContractService
             ->join('professional_categories pc', 'pc.id = ec.category_id')
             ->join('category_groups cg', 'cg.id = ec.group_id')
             ->where('ec.employee_id', $employeeId)->where('ec.effective_date <=', $date)
+            ->where(
+                "(ec.source = 'hiring'
+                  OR (ec.source = 'amendment' AND EXISTS (
+                      SELECT 1 FROM contract_amendments a
+                      WHERE a.id = ec.amendment_id AND a.status = 'signed'
+                        AND a.effective_date = ec.effective_date
+                  ))
+                  OR (ec.source IN ('questionnaire', 'dispute_decision') AND ec.status IN ('validated', 'confirmed')))",
+                null,
+                false
+            )
             ->orderBy('ec.effective_date', 'DESC')->orderBy('ec.id', 'DESC')->get()->getRowArray();
         if ($row) {
             return $row;
@@ -542,26 +641,10 @@ class EmployeeContractService
     {
         $contract = $this->db->table('contracts')->where('id', $amendment['contract_id'])
             ->where('organization_id', $organizationId)->get()->getRowArray();
+        $effectiveClassification = $this->getGroupAtDate($employeeId, $organizationId, $amendment['effective_date']);
         $newSalary = $amendment['new_salary'];
-        $newCategory = $amendment['new_category_id'] ?? $contract['category_id'];
-        $newGroup = $amendment['new_group_id'] ?? $contract['group_id'];
-        $changes = [];
-        if ($amendment['new_job_title']) {
-            $changes['job_title'] = $amendment['new_job_title'];
-        }
-        if ($newSalary !== null) {
-            $changes['base_salary'] = $newSalary;
-        }
-        if ($newCategory !== null) {
-            $changes['category_id'] = $newCategory;
-        }
-        if ($newGroup !== null) {
-            $changes['group_id'] = $newGroup;
-        }
-        if ($amendment['effective_date'] <= date('Y-m-d')) {
-            $changes['updated_at'] = date('Y-m-d H:i:s');
-            $this->db->table('contracts')->where('id', $contract['id'])->update($changes);
-        }
+        $newCategory = $amendment['new_category_id'] ?? ($effectiveClassification['category_id'] ?? $contract['category_id']);
+        $newGroup = $amendment['new_group_id'] ?? ($effectiveClassification['group_id'] ?? $contract['group_id']);
 
         if ($newSalary !== null) {
             $salaryEnd = $this->nextSalaryStart($employeeId, $amendment['effective_date']);
@@ -632,16 +715,37 @@ class EmployeeContractService
     private function signableHash(string $type, int $id, int $organizationId): ?string
     {
         if ($type === 'amendment') {
-            $row = $this->db->table('contract_amendments a')->select('d.sha256, a.old_values, a.new_values, a.effective_date')
+            $row = $this->db->table('contract_amendments a')->select('d.sha256')
                 ->join('contracts c', 'c.id = a.contract_id')->join('documents d', 'd.id = a.document_id', 'left')
                 ->where('a.id', $id)->where('c.organization_id', $organizationId)->get()->getRowArray();
-            return $row ? ($row['sha256'] ?: hash('sha256', (string) $row['old_values'] . (string) $row['new_values'] . $row['effective_date'])) : null;
+            return $row && preg_match('/^[a-f0-9]{64}$/i', (string) $row['sha256'])
+                ? (string) $row['sha256']
+                : null;
         }
-        $row = $this->db->table('contracts c')->select('d.sha256, v.content')
+        if ($type === 'termination_document') {
+            $row = $this->db->table('termination_documents td')
+                ->select('d.sha256, d.file_path')
+                ->join('contract_terminations ct', 'ct.id = td.termination_id')
+                ->join('documents d', 'd.id = td.document_id')
+                ->where('td.id', $id)->where('ct.organization_id', $organizationId)
+                ->get()->getRowArray();
+            return $row['sha256'] ?? null;
+        }
+        if ($type === 'leave_confirmation') {
+            $row = $this->db->table('leave_confirmations lc')
+                ->select('lc.confirmation_text, lr.start_date, lr.end_date')
+                ->join('leave_requests lr', 'lr.id = lc.leave_request_id')
+                ->where('lc.id', $id)->where('lc.organization_id', $organizationId)
+                ->get()->getRowArray();
+            return $row ? hash('sha256', $row['confirmation_text'] . '|' . $row['start_date'] . '|' . $row['end_date']) : null;
+        }
+        $row = $this->db->table('contracts c')->select('d.sha256')
             ->join('contract_versions v', 'v.id = c.current_version_id', 'left')
             ->join('documents d', 'd.id = v.pdf_document_id', 'left')
             ->where('c.id', $id)->where('c.organization_id', $organizationId)->get()->getRowArray();
-        return $row ? ($row['sha256'] ?: ($row['content'] === null ? null : hash('sha256', $row['content']))) : null;
+        return $row && preg_match('/^[a-f0-9]{64}$/i', (string) $row['sha256'])
+            ? (string) $row['sha256']
+            : null;
     }
 
     private function assertGroupBelongsToCategory(int $groupId, int $categoryId): void
@@ -660,12 +764,28 @@ class EmployeeContractService
 
     private function applyCurrentTerms(array $contract): array
     {
-        $today = date('Y-m-d');
-        $amendment = $this->db->table('contract_amendments')
-            ->where('contract_id', $contract['id'])->where('status', 'signed')
-            ->where('effective_date <=', $today)->orderBy('effective_date', 'DESC')
-            ->orderBy('amendment_number', 'DESC')->get()->getRowArray();
-        if ($amendment) {
+        $terms = $this->contractTermsAtDate((int) $contract['id'], (int) $contract['organization_id'], date('Y-m-d'));
+        return array_merge($contract, $terms);
+    }
+
+    public function contractTermsAtDate(int $contractId, int $organizationId, string $date): array
+    {
+        $contract = $this->db->table('contracts c')
+            ->select('c.*, pc.label AS category_label, cg.label AS group_label')
+            ->join('professional_categories pc', 'pc.id = c.category_id', 'left')
+            ->join('category_groups cg', 'cg.id = c.group_id', 'left')
+            ->where('c.id', $contractId)->where('c.organization_id', $organizationId)
+            ->get()->getRowArray();
+        if (! $contract) {
+            throw new \InvalidArgumentException('Contrat introuvable dans cette organisation.');
+        }
+
+        $amendments = $this->db->table('contract_amendments')
+            ->where('contract_id', $contractId)->where('status', 'signed')
+            ->where('effective_date <=', $date)
+            ->orderBy('effective_date')->orderBy('amendment_number')
+            ->get()->getResultArray();
+        foreach ($amendments as $amendment) {
             foreach ([
                 'job_title' => 'new_job_title',
                 'base_salary' => 'new_salary',
@@ -677,21 +797,19 @@ class EmployeeContractService
                 }
             }
         }
+
         $salary = $this->db->table('salary_records')
-            ->where('employee_id', $contract['employee_id'])->where('effective_date <=', $today)
-            ->groupStart()->where('end_date >=', $today)->orWhere('end_date', null)->groupEnd()
+            ->where('employee_id', $contract['employee_id'])->where('effective_date <=', $date)
+            ->groupStart()->where('end_date >=', $date)->orWhere('end_date', null)->groupEnd()
             ->orderBy('effective_date', 'DESC')->orderBy('id', 'DESC')->get()->getRowArray();
         if ($salary) {
             $contract['base_salary'] = $salary['base_salary'];
         }
-        $classification = $this->getGroupAtDate((int) $contract['employee_id'], (int) $contract['organization_id'], $today);
-        if (! empty($classification['category_id'])) {
-            $contract['category_id'] = $classification['category_id'];
-            $contract['category_label'] = $classification['category_label'];
-        }
-        if (! empty($classification['group_id'])) {
-            $contract['group_id'] = $classification['group_id'];
-            $contract['group_label'] = $classification['group_label'];
+        $classification = $this->getGroupAtDate((int) $contract['employee_id'], $organizationId, $date);
+        foreach (['category_id', 'category_label', 'group_id', 'group_label'] as $key) {
+            if (! empty($classification[$key])) {
+                $contract[$key] = $classification[$key];
+            }
         }
         return $contract;
     }

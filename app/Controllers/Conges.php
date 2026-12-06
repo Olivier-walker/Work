@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\LeaveService;
+use App\Libraries\EmployeeContractService;
 use App\Libraries\NotificationService;
 use App\Libraries\WorkspaceContext;
 use CodeIgniter\HTTP\RedirectResponse;
@@ -26,9 +27,10 @@ class Conges extends BaseController
         $balance = $employee ? $service->balance($employeeId, $context->organizationId()) : null;
 
         $query = $db->table('leave_requests lr')
-            ->select('lr.*, lt.label AS leave_type_label, lt.code AS leave_type_code, e.first_name, e.last_name, e.matricule')
+            ->select('lr.*, lt.label AS leave_type_label, lt.code AS leave_type_code, e.first_name, e.last_name, e.matricule, lc.id AS confirmation_id, lc.status AS confirmation_status')
             ->join('leave_types lt', 'lt.id = lr.leave_type_id')
             ->join('employees e', 'e.id = lr.employee_id')
+            ->join('leave_confirmations lc', 'lc.leave_request_id = lr.id', 'left')
             ->where('lr.organization_id', $context->organizationId())
             ->orderBy('lr.created_at', 'DESC')->orderBy('lr.id', 'DESC');
         if (! $canApprove) {
@@ -173,6 +175,33 @@ class Conges extends BaseController
             return $this->failure($error instanceof \InvalidArgumentException
                 ? $error->getMessage()
                 : 'La demande n’a pas pu être annulée. Réessayez ou contactez votre administrateur.');
+        }
+    }
+
+    public function signConfirmation(int $id)
+    {
+        $context = new WorkspaceContext();
+        if (! $context->employeeId() || $this->request->getPost('acknowledgement') !== 'yes') {
+            return redirect()->to('/conges')->with('error', 'Confirmez votre intention de signer depuis le dossier salarié concerné.');
+        }
+        try {
+            (new EmployeeContractService($context->db()))->sign(
+                $id,
+                'leave_confirmation',
+                'employee',
+                $context->organizationId(),
+                $context->userId(),
+                $context->employeeId(),
+                $this->request->getIPAddress(),
+                substr((string) $this->request->getUserAgent(), 0, 255)
+            );
+            $context->audit('leave.confirmation.signed', 'leave_confirmations', $id);
+            return redirect()->to('/conges')->with('success', 'Prise de connaissance du congé enregistrée avec horodatage et empreinte ; cela ne constitue pas une attestation de suffisance juridique.');
+        } catch (\InvalidArgumentException $error) {
+            return redirect()->to('/conges')->with('error', $error->getMessage());
+        } catch (\Throwable $error) {
+            log_message('error', 'Leave confirmation signature failed: {message}', ['message' => $error->getMessage()]);
+            return redirect()->to('/conges')->with('error', 'La confirmation ne peut pas être signée pour le moment.');
         }
     }
 

@@ -396,8 +396,19 @@ class TerminationWorkflowService
             throw new InvalidArgumentException('Type de document invalide.');
         }
         $status = (string) ($input['status'] ?? 'draft');
-        if ($status !== 'draft') {
-            throw new InvalidArgumentException('Les signatures de documents de fin de contrat ne sont pas encore reliées à un service de signature.');
+        if (! in_array($status, ['draft', 'awaiting_signature'], true)) {
+            throw new InvalidArgumentException('Statut de document de fin de contrat invalide.');
+        }
+        if ($status === 'awaiting_signature') {
+            if ($documentId === null) {
+                throw new InvalidArgumentException('Un fichier du coffre-fort est nécessaire avant de demander une signature.');
+            }
+            $document = $this->db->table('documents')->select('id, file_path, sha256')
+                ->where('id', $documentId)->where('organization_id', $this->organizationId)
+                ->get()->getRowArray();
+            if (! $document || empty($document['file_path']) || empty($document['sha256'])) {
+                throw new InvalidArgumentException('Le document doit posséder un fichier privé et une empreinte avant signature.');
+            }
         }
 
         $now = date('Y-m-d H:i:s');
@@ -406,7 +417,7 @@ class TerminationWorkflowService
             'document_id' => $documentId,
             'doc_type' => $type,
             'status' => $status,
-            'signature_requested_at' => null,
+            'signature_requested_at' => $status === 'awaiting_signature' ? $now : null,
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -414,6 +425,7 @@ class TerminationWorkflowService
         $this->context->audit('termination.document_recorded', 'termination_document', $id, null, [
             'termination_id' => $terminationId,
             'doc_type' => $type,
+            'signature_requested_at' => $status === 'awaiting_signature' ? $now : null,
         ]);
 
         return $id;

@@ -303,6 +303,7 @@ class LeaveService
             $this->insertSegments($requestId, $startDate, $endDate, $allocations, $calendar);
             if ($status === 'approved') {
                 $this->recordAttendance($requestId, $employeeId, $startDate, $endDate, $calendar);
+                $this->createConfirmation($organizationId, $employeeId, $requestId, $userId, $startDate, $endDate, $now);
             }
             if ($this->db->transStatus() === false) {
                 throw new RuntimeException('La demande n’a pas pu être enregistrée.');
@@ -352,10 +353,20 @@ class LeaveService
                     $request['end_date'],
                     $this->calendarData($organizationId)
                 );
+                $this->createConfirmation(
+                    $organizationId,
+                    (int) $request['employee_id'],
+                    $requestId,
+                    $userId,
+                    $request['start_date'],
+                    $request['end_date'],
+                    date('Y-m-d H:i:s')
+                );
             }
             if ($this->db->transStatus() === false) {
                 throw new RuntimeException('La décision n’a pas pu être enregistrée.');
             }
+
             $this->db->transCommit();
 
             return $request;
@@ -363,6 +374,28 @@ class LeaveService
             $this->db->transRollback();
             throw $error;
         }
+    }
+
+    private function createConfirmation(
+        int $organizationId,
+        int $employeeId,
+        int $requestId,
+        int $requestedBy,
+        string $startDate,
+        string $endDate,
+        string $now
+    ): void {
+        $this->db->table('leave_confirmations')->insert([
+            'organization_id' => $organizationId,
+            'employee_id' => $employeeId,
+            'leave_request_id' => $requestId,
+            'confirmation_text' => 'Je confirme avoir pris connaissance de l’approbation de ma demande de congé pour la période du '
+                . $startDate . ' au ' . $endDate . '. Cette confirmation atteste uniquement de la prise de connaissance.',
+            'status' => 'pending_signature',
+            'requested_by' => $requestedBy,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     public function cancel(int $requestId, int $organizationId, int $userId): array
@@ -400,6 +433,11 @@ class LeaveService
                 'status' => 'cancelled',
                 'updated_at' => date('Y-m-d H:i:s'),
             ]);
+            $this->db->table('leave_confirmations')->where('leave_request_id', $requestId)
+                ->where('status', 'pending_signature')->update([
+                    'status' => 'cancelled',
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
             if ($this->db->transStatus() === false) {
                 throw new RuntimeException('La demande n’a pas pu être annulée.');
             }

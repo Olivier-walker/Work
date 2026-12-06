@@ -39,9 +39,42 @@ class Auth extends BaseController
             'user_email' => $user['email'],
             'user_roles' => array_column($roles, 'code'),
             'organization_id' => (int) $organization['organization_id'],
+            'must_change_password' => (bool) ($user['must_change_password'] ?? false),
         ]);
         db_connect()->table('users')->where('id', $user['id'])->update(['last_login_at' => date('Y-m-d H:i:s')]);
+        if (! empty($user['must_change_password'])) {
+            return redirect()->to('/changer-mot-de-passe');
+        }
         return redirect()->to('/tableau-de-bord');
+    }
+
+    public function changePassword()
+    {
+        return view('auth/change_password', ['title' => 'Changer le mot de passe']);
+    }
+
+    public function savePassword()
+    {
+        $userId = (int) session()->get('user_id');
+        $currentPassword = (string) $this->request->getPost('current_password');
+        $password = (string) $this->request->getPost('password');
+        $confirmation = (string) $this->request->getPost('password_confirmation');
+        $user = db_connect()->table('users')->where('id', $userId)->where('is_active', 1)->get()->getRowArray();
+
+        if (! $user || ! password_verify($currentPassword, $user['password_hash'])) {
+            return redirect()->back()->with('error', 'Le mot de passe provisoire est incorrect.');
+        }
+        if (strlen($password) < 12 || strlen($password) > 128 || $password !== $confirmation || password_verify($password, $user['password_hash'])) {
+            return redirect()->back()->with('error', 'Choisissez un nouveau mot de passe de 12 à 128 caractères, différent du provisoire, et confirmez-le.');
+        }
+
+        db_connect()->table('users')->where('id', $userId)->update([
+            'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+            'must_change_password' => 0,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        session()->set('must_change_password', false);
+        return redirect()->to('/tableau-de-bord')->with('success', 'Votre mot de passe a été modifié.');
     }
 
     public function logout()

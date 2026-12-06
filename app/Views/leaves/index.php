@@ -104,6 +104,10 @@ $restLabels = array_map(static fn ($day) => $weekdays[(int) $day] ?? '', $calend
                                 <?= csrf_field() ?><input type="hidden" name="decision" value="rejected"><input class="form-control form-control-sm mb-1" name="decision_comment" maxlength="5000" placeholder="Motif du refus" required><button class="btn btn-sm btn-outline-danger" type="submit">Refuser</button>
                             </form>
                         <?php endif ?>
+                        <?php if ((int) $request['employee_id'] === (int) $employeeId && $request['status'] === 'approved' && ! empty($request['confirmation_id'])): ?>
+                            <?php if ($request['confirmation_status'] === 'pending_signature'): ?><form method="post" action="<?= site_url('conges/confirmations/' . (int) $request['confirmation_id'] . '/signature') ?>" class="mt-1"><?= csrf_field() ?><input type="hidden" name="acknowledgement" value="yes"><button class="btn btn-sm btn-outline-primary">Confirmer la prise de connaissance</button></form>
+                            <?php elseif ($request['confirmation_status'] === 'signed'): ?><span class="small text-success">Prise de connaissance signée</span><?php endif ?>
+                        <?php endif ?>
                         <?php if (($request['status'] === 'pending' && (int) $request['employee_id'] === (int) $employeeId) || ($canApprove && in_array($request['status'], ['pending', 'approved'], true) && $request['start_date'] > date('Y-m-d'))): ?>
                             <form method="post" action="<?= site_url('conges/' . $request['id'] . '/annuler') ?>" class="mt-1" onsubmit="return confirm('Annuler cette demande ?')">
                                 <?= csrf_field() ?><button class="btn btn-sm btn-outline-secondary" type="submit">Annuler</button>

@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\EmployeeContractService;
+use App\Libraries\ContractPdfService;
 use App\Libraries\NotificationService;
 use App\Libraries\WorkspaceContext;
 
@@ -37,9 +38,35 @@ class EmployeeContracts extends BaseController
         try {
             $service = new EmployeeContractService($context->db());
             $employee = $service->employee($id, $context->organizationId());
+            $linkedUser = ! empty($employee['user_id'])
+                ? $context->db()->table('users')->select('id, name, email, is_active')
+                    ->where('id', $employee['user_id'])->get()->getRowArray()
+                : null;
+            $employee['checklist'] = $context->db()->table('onboarding_checklist_entries ce')
+                ->select('ce.*, u.name AS assigned_name, d.title AS document_title')
+                ->join('users u', 'u.id = ce.assigned_to', 'left')
+                ->join('documents d', 'd.id = ce.document_id', 'left')
+                ->where('ce.employee_id', $id)->where('ce.organization_id', $context->organizationId())
+                ->orderBy('ce.created_at')->get()->getResultArray();
+            $employee['checklist_history'] = $context->db()->table('onboarding_checklist_history h')
+                ->select('h.*, u.name AS changed_by_name')
+                ->join('onboarding_checklist_entries e', 'e.id = h.entry_id')
+                ->join('users u', 'u.id = h.changed_by')
+                ->where('e.employee_id', $id)->where('e.organization_id', $context->organizationId())
+                ->orderBy('h.created_at', 'DESC')->limit(100)->get()->getResultArray();
+            $employeeDocuments = $context->db()->table('documents')
+                ->select('id, title, doc_type')
+                ->where('organization_id', $context->organizationId())->where('employee_id', $id)
+                ->orderBy('created_at', 'DESC')->get()->getResultArray();
+            $organizationUsers = $context->db()->table('organization_users ou')
+                ->select('u.id, u.name')
+                ->join('users u', 'u.id = ou.user_id')
+                ->where('ou.organization_id', $context->organizationId())->where('ou.is_active', 1)
+                ->orderBy('u.name')->get()->getResultArray();
             return view('employees/show', [
                 'title' => 'Dossier salarié — ' . $employee['first_name'] . ' ' . $employee['last_name'],
                 'employee' => $employee,
+                'linkedUser' => $linkedUser,
                 'context' => $service->employeeContext($id, $context->organizationId()),
                 'canManage' => $canManage,
                 'canManageContracts' => $context->can('contracts.manage'),
@@ -48,10 +75,103 @@ class EmployeeContracts extends BaseController
                 'categories' => $service->categories(),
                 'groups' => $service->groups(),
                 'contractTypes' => $service->contractTypes(),
+                'employeeDocuments' => $employeeDocuments,
+                'organizationUsers' => $organizationUsers,
             ]);
         } catch (\Throwable $error) {
             return redirect()->to('/employes')->with('error', $error->getMessage());
         }
+    }
+
+    public function createEmployeeAccount(int $id)
+    {
+        $context = new WorkspaceContext();
+        if (! $context->can('employees.manage')) {
+            return $this->failure('Vous ne disposez pas des droits nécessaires.', false, '/employes/' . $id);
+        }
+
+        $db = $context->db();
+        $employee = $db->table('employees')->where('id', $id)
+            ->where('organization_id', $context->organizationId())->get()->getRowArray();
+        if (! $employee) {
+            return $this->failure('Fiche salarié introuvable dans l’organisation active.', false, '/employes');
+        }
+        if (! empty($employee['user_id'])) {
+            return $this->failure('Cette fiche est déjà liée à un compte utilisateur.', false, '/employes/' . $id);
+        }
+
+        $email = strtolower(trim((string) $this->request->getPost('account_email')));
+        $password = (string) $this->request->getPost('temporary_password');
+        if (! filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
+            return $this->failure('Une adresse e-mail valide est requise pour le compte salarié.', true, '/employes/' . $id);
+        }
+        if (strlen($password) < 12 || strlen($password) > 128) {
+            return $this->failure('Le mot de passe provisoire doit comporter entre 12 et 128 caractères.', true, '/employes/' . $id);
+        }
+        if ($db->table('users')->where('email', $email)->countAllResults()) {
+            return $this->failure('Cette adresse e-mail est déjà associée à un compte. Aucun compte existant n’a été lié automatiquement.', true, '/employes/' . $id);
+        }
+
+        $employeeRole = $db->table('roles')->where('code', 'employee')->get()->getRowArray();
+        if (! $employeeRole) {
+            return $this->failure('Le rôle salarié n’est pas initialisé. Exécutez les seeders de rôles avant de créer ce compte.', false, '/employes/' . $id);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $db->transBegin();
+        try {
+            $lockedEmployee = $db->query(
+                'SELECT user_id FROM employees WHERE id = ? AND organization_id = ? FOR UPDATE',
+                [$id, $context->organizationId()]
+            )->getRowArray();
+            if (! $lockedEmployee || ! empty($lockedEmployee['user_id'])) {
+                throw new \InvalidArgumentException('Cette fiche salarié est déjà liée à un compte ou n’existe plus.');
+            }
+            $db->table('users')->insert([
+                'name' => trim($employee['first_name'] . ' ' . $employee['last_name']),
+                'email' => $email,
+                'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                'locale' => 'fr',
+                'is_active' => 1,
+                'must_change_password' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $userId = (int) $db->insertID();
+            $db->table('organization_users')->insert([
+                'organization_id' => $context->organizationId(),
+                'user_id' => $userId,
+                'position_title' => mb_substr((string) ($employee['job_title'] ?? 'Salarié'), 0, 120),
+                'is_active' => 1,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $db->table('user_roles')->insert([
+                'user_id' => $userId,
+                'role_id' => $employeeRole['id'],
+                'organization_id' => $context->organizationId(),
+                'created_at' => $now,
+            ]);
+            $db->table('employees')->where('id', $id)->where('organization_id', $context->organizationId())->update([
+                'user_id' => $userId,
+                'email' => $email,
+                'updated_at' => $now,
+            ]);
+            if (! $db->transStatus()) {
+                throw new \RuntimeException('La création du compte salarié a échoué.');
+            }
+            $db->transCommit();
+        } catch (\Throwable $error) {
+            $db->transRollback();
+            if ($error instanceof \InvalidArgumentException) {
+                return $this->failure($error->getMessage(), false, '/employes/' . $id);
+            }
+            log_message('error', 'Employee account provisioning failed: {message}', ['message' => $error->getMessage()]);
+            return $this->failure('Le compte n’a pas pu être créé. Vérifiez l’adresse e-mail et réessayez.', true, '/employes/' . $id);
+        }
+
+        $context->audit('employee.account_created', 'employees', $id, null, ['user_id' => $userId]);
+        return redirect()->to('/employes/' . $id)->with('success', 'Compte salarié créé. Transmettez l’adresse e-mail et le mot de passe provisoire par un canal sécurisé ; son remplacement sera obligatoire à la première connexion.');
     }
 
     public function saveEmployee()
@@ -105,12 +225,177 @@ class EmployeeContracts extends BaseController
             $service = new EmployeeContractService($context->db());
             $contractId = $service->onboard($id, $context->organizationId(), $context->userId(), $this->contractData());
             $context->audit('employee.onboarded', 'contracts', $contractId);
-            $this->notifyEmployee($context, $id, 'contract.signature.requested', 'Un contrat vous attend pour signature.', 'Contrat à signer', '/contrats/' . $contractId, 'contract', $contractId);
-            return redirect()->to('/contrats/' . $contractId)->with('success', 'Dossier d’embauche créé avec un contrat brouillon.');
+            return redirect()->to('/contrats/' . $contractId)->with('success', 'Dossier d’embauche créé. Après vérification des clauses, générez le PDF avant d’ouvrir les signatures.');
         } catch (\Throwable $error) {
             log_message('error', 'Onboarding failed: {message}', ['message' => $error->getMessage()]);
             return $this->failure($error->getMessage(), false, '/employes/' . $id);
         }
+    }
+
+        public function addChecklistEntry(int $employeeId)
+        {
+            $context = new WorkspaceContext();
+            $path = '/employes/' . $employeeId;
+            if (! $context->can('contracts.manage')) {
+                return $this->failure('Vous ne disposez pas des droits nécessaires.', false, $path);
+            }
+            if (! $this->validate([
+                'title' => 'required|max_length[190]',
+                'description' => 'permit_empty|max_length[5000]',
+                'is_required' => 'permit_empty|in_list[0,1]',
+                'due_date' => 'permit_empty|valid_date[Y-m-d]',
+                'assigned_to' => 'permit_empty|is_natural_no_zero',
+                'contract_id' => 'permit_empty|is_natural_no_zero',
+                'document_id' => 'permit_empty|is_natural_no_zero',
+            ])) {
+                return $this->failure(implode(' ', $this->validator->getErrors()), true, $path);
+            }
+            $db = $context->db();
+            $employee = $db->table('employees')->where('id', $employeeId)
+                ->where('organization_id', $context->organizationId())->get()->getRowArray();
+            if (! $employee) {
+                return $this->failure('Fiche salarié introuvable dans l’organisation active.', false, '/employes');
+            }
+            $assignedTo = $this->nullablePost('assigned_to');
+            $contractId = $this->nullablePost('contract_id');
+            $documentId = $this->nullablePost('document_id');
+            if ($assignedTo && ! $db->table('organization_users')->where('organization_id', $context->organizationId())
+                ->where('user_id', $assignedTo)->where('is_active', 1)->countAllResults()) {
+                return $this->failure('Le responsable sélectionné n’est pas membre actif de l’organisation.', true, $path);
+            }
+            if ($contractId && ! $db->table('contracts')->where('id', $contractId)->where('employee_id', $employeeId)
+                ->where('organization_id', $context->organizationId())->countAllResults()) {
+                return $this->failure('Le contrat sélectionné n’appartient pas à cette fiche salarié.', true, $path);
+            }
+            if ($documentId && ! $db->table('documents')->where('id', $documentId)->where('employee_id', $employeeId)
+                ->where('organization_id', $context->organizationId())->countAllResults()) {
+                return $this->failure('La pièce sélectionnée n’appartient pas à cette fiche salarié.', true, $path);
+            }
+            $now = date('Y-m-d H:i:s');
+            $db->transBegin();
+            try {
+                $db->table('onboarding_checklist_entries')->insert([
+                    'organization_id' => $context->organizationId(),
+                    'employee_id' => $employeeId,
+                    'contract_id' => $contractId,
+                    'title' => trim((string) $this->request->getPost('title')),
+                    'description' => $this->nullablePost('description'),
+                    'is_required' => (int) ($this->request->getPost('is_required') ?? 0),
+                    'status' => 'pending',
+                    'due_date' => $this->nullablePost('due_date'),
+                    'assigned_to' => $assignedTo,
+                    'document_id' => $documentId,
+                    'created_by' => $context->userId(),
+                    'updated_by' => $context->userId(),
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                $entryId = (int) $db->insertID();
+                $db->table('onboarding_checklist_history')->insert([
+                    'entry_id' => $entryId,
+                    'old_status' => null,
+                    'new_status' => 'pending',
+                    'comment' => 'Entrée de checklist créée.',
+                    'changed_by' => $context->userId(),
+                    'created_at' => $now,
+                ]);
+                if (! $db->transStatus()) {
+                    throw new \RuntimeException('La checklist n’a pas pu être enregistrée.');
+                }
+                $db->transCommit();
+            } catch (\Throwable $error) {
+                $db->transRollback();
+                log_message('error', 'Onboarding checklist creation failed: {message}', ['message' => $error->getMessage()]);
+                return $this->failure('La checklist n’a pas pu être enregistrée.', false, $path);
+            }
+            $context->audit('onboarding.checklist.created', 'onboarding_checklist_entries', $entryId);
+            return redirect()->to($path)->with('success', 'Élément ajouté à la checklist d’intégration.');
+        }
+
+        public function updateChecklistEntry(int $employeeId, int $entryId)
+        {
+            $context = new WorkspaceContext();
+            $path = '/employes/' . $employeeId;
+            if (! $context->can('contracts.manage')) {
+                return $this->failure('Vous ne disposez pas des droits nécessaires.', false, $path);
+            }
+            if (! $this->validate([
+                'title' => 'required|max_length[190]',
+                'description' => 'permit_empty|max_length[5000]',
+                'is_required' => 'permit_empty|in_list[0,1]',
+                'status' => 'required|in_list[pending,in_progress,submitted,verified,waived]',
+                'due_date' => 'permit_empty|valid_date[Y-m-d]',
+                'assigned_to' => 'permit_empty|is_natural_no_zero',
+                'contract_id' => 'permit_empty|is_natural_no_zero',
+                'document_id' => 'permit_empty|is_natural_no_zero',
+                'comment' => 'permit_empty|max_length[2000]',
+            ])) {
+                return $this->failure(implode(' ', $this->validator->getErrors()), true, $path);
+            }
+            $db = $context->db();
+            $entry = $db->table('onboarding_checklist_entries')->where('id', $entryId)
+                ->where('employee_id', $employeeId)->where('organization_id', $context->organizationId())
+                ->get()->getRowArray();
+            if (! $entry) {
+                return $this->failure('Élément de checklist introuvable dans l’organisation active.', false, $path);
+            }
+            $assignedTo = $this->nullablePost('assigned_to');
+            $contractId = $this->nullablePost('contract_id');
+            $documentId = $this->nullablePost('document_id');
+            if ($assignedTo && ! $db->table('organization_users')->where('organization_id', $context->organizationId())
+                ->where('user_id', $assignedTo)->where('is_active', 1)->countAllResults()) {
+                return $this->failure('Le responsable sélectionné n’est pas membre actif de l’organisation.', true, $path);
+            }
+            if ($contractId && ! $db->table('contracts')->where('id', $contractId)->where('employee_id', $employeeId)
+                ->where('organization_id', $context->organizationId())->countAllResults()) {
+                return $this->failure('Le contrat sélectionné n’appartient pas à cette fiche salarié.', true, $path);
+            }
+            if ($documentId && ! $db->table('documents')->where('id', $documentId)->where('employee_id', $employeeId)
+                ->where('organization_id', $context->organizationId())->countAllResults()) {
+                return $this->failure('La pièce sélectionnée n’appartient pas à cette fiche salarié.', true, $path);
+            }
+            $status = (string) $this->request->getPost('status');
+            $now = date('Y-m-d H:i:s');
+            $comment = trim((string) $this->request->getPost('comment'));
+            $db->transBegin();
+            try {
+                $db->table('onboarding_checklist_entries')->where('id', $entryId)->update([
+                    'title' => trim((string) $this->request->getPost('title')),
+                    'description' => $this->nullablePost('description'),
+                    'is_required' => (int) ($this->request->getPost('is_required') ?? 0),
+                    'status' => $status,
+                    'due_date' => $this->nullablePost('due_date'),
+                    'assigned_to' => $assignedTo,
+                    'contract_id' => $contractId,
+                    'document_id' => $documentId,
+                    'updated_by' => $context->userId(),
+                    'verified_by' => $status === 'verified' ? $context->userId() : null,
+                    'verified_at' => $status === 'verified' ? $now : null,
+                    'updated_at' => $now,
+                ]);
+                $summary = $comment;
+                if ($entry['status'] !== $status) {
+                    $summary = trim('État : ' . $entry['status'] . ' → ' . $status . '. ' . $summary);
+                }
+                $db->table('onboarding_checklist_history')->insert([
+                    'entry_id' => $entryId,
+                    'old_status' => $entry['status'],
+                    'new_status' => $status,
+                    'comment' => $summary === '' ? 'Élément de checklist mis à jour.' : $summary,
+                    'changed_by' => $context->userId(),
+                    'created_at' => $now,
+                ]);
+                if (! $db->transStatus()) {
+                    throw new \RuntimeException('La mise à jour de la checklist a échoué.');
+                }
+                $db->transCommit();
+            } catch (\Throwable $error) {
+                $db->transRollback();
+                log_message('error', 'Onboarding checklist update failed: {message}', ['message' => $error->getMessage()]);
+                return $this->failure('La mise à jour de la checklist a échoué.', false, $path);
+            }
+            $context->audit('onboarding.checklist.updated', 'onboarding_checklist_entries', $entryId, ['status' => $entry['status']], ['status' => $status]);
+            return redirect()->to($path)->with('success', 'Checklist mise à jour et historique conservé.');
     }
 
     public function contracts()
@@ -141,7 +426,7 @@ class EmployeeContracts extends BaseController
         }
         try {
             $service = new EmployeeContractService($context->db());
-            $contract = $service->contract($id, $context->organizationId());
+            $service->contract($id, $context->organizationId());
             if (! $context->can('contracts.view') && (int) $contract['employee_id'] !== $context->employeeId()) {
                 return redirect()->to('/contrats')->with('error', 'Contrat introuvable.');
             }
@@ -157,6 +442,103 @@ class EmployeeContracts extends BaseController
             ]);
         } catch (\Throwable $error) {
             return redirect()->to('/contrats')->with('error', $error->getMessage());
+        }
+    }
+
+    public function contractPdf(int $contractId, int $versionId)
+    {
+        $context = new WorkspaceContext();
+        $back = '/contrats/' . $contractId;
+        try {
+            $contract = (new EmployeeContractService($context->db()))->contract($contractId, $context->organizationId());
+            if (! $context->can('contracts.view') && $context->employeeId() !== (int) $contract['employee_id']) {
+                return $this->failure('Vous ne disposez pas des droits nécessaires.', false, '/contrats');
+            }
+            $version = $context->db()->table('contract_versions')->where('id', $versionId)
+                ->where('contract_id', $contractId)->get()->getRowArray();
+            if (! $version) {
+                return $this->failure('Version de contrat introuvable.', false, $back);
+            }
+            if (empty($version['pdf_document_id']) && ! $context->can('contracts.manage')) {
+                return $this->failure('Seules les personnes habilitées peuvent générer le PDF d’une version.', false, $back);
+            }
+            $generated = empty($version['pdf_document_id']);
+            $documentId = ! $generated
+                ? (int) $version['pdf_document_id']
+                : (new ContractPdfService($context->db()))->generateContract(
+                    $contractId,
+                    $versionId,
+                    $context->organizationId(),
+                    $context->userId()
+                );
+            $context->audit('contract.version.pdf_accessed', 'documents', $documentId);
+            if ($generated) {
+                $this->notifyEmployee(
+                    $context,
+                    (int) $contract['employee_id'],
+                    'contract.signature.requested',
+                    'Le PDF du contrat est prêt. Vous pouvez le consulter et le signer dans votre espace.',
+                    'Contrat à signer',
+                    '/contrats/' . $contractId,
+                    'contract',
+                    $contractId
+                );
+            }
+            return redirect()->to('/coffre-fort/' . $documentId . '/telecharger');
+        } catch (\Throwable $error) {
+            log_message('error', 'Contract PDF generation failed: {message}', ['message' => $error->getMessage()]);
+            return $this->failure($error instanceof \InvalidArgumentException
+                ? $error->getMessage()
+                : 'Le PDF ne peut pas être généré pour le moment.', false, $back);
+        }
+    }
+
+    public function amendmentPdf(int $amendmentId)
+    {
+        $context = new WorkspaceContext();
+        $amendment = $context->db()->table('contract_amendments a')
+            ->select('a.contract_id, a.document_id, c.employee_id')
+            ->join('contracts c', 'c.id = a.contract_id')
+            ->where('a.id', $amendmentId)->where('c.organization_id', $context->organizationId())
+            ->get()->getRowArray();
+        if (! $amendment) {
+            return $this->failure('Avenant introuvable dans l’organisation active.', false, '/contrats');
+        }
+        $back = '/contrats/' . (int) $amendment['contract_id'];
+        if (! $context->can('contracts.view') && $context->employeeId() !== (int) $amendment['employee_id']) {
+            return $this->failure('Vous ne disposez pas des droits nécessaires.', false, '/contrats');
+        }
+        if (empty($amendment['document_id']) && ! $context->can('contracts.manage')) {
+            return $this->failure('Seules les personnes habilitées peuvent générer le PDF d’un avenant.', false, $back);
+        }
+        try {
+            $generated = empty($amendment['document_id']);
+            $documentId = ! $generated
+                ? (int) $amendment['document_id']
+                : (new ContractPdfService($context->db()))->generateAmendment(
+                    $amendmentId,
+                    $context->organizationId(),
+                    $context->userId()
+                );
+            $context->audit('contract.amendment.pdf_accessed', 'documents', $documentId);
+            if ($generated) {
+                $this->notifyEmployee(
+                    $context,
+                    (int) $amendment['employee_id'],
+                    'amendment.signature.requested',
+                    'Le PDF de l’avenant est prêt. Vous pouvez le consulter et le signer dans votre espace.',
+                    'Avenant à signer',
+                    $back,
+                    'contract_amendments',
+                    $amendmentId
+                );
+            }
+            return redirect()->to('/coffre-fort/' . $documentId . '/telecharger');
+        } catch (\Throwable $error) {
+            log_message('error', 'Amendment PDF generation failed: {message}', ['message' => $error->getMessage()]);
+            return $this->failure($error instanceof \InvalidArgumentException
+                ? $error->getMessage()
+                : 'Le PDF ne peut pas être généré pour le moment.', false, $back);
         }
     }
 
@@ -177,8 +559,7 @@ class EmployeeContracts extends BaseController
             $employeeId = (int) $this->request->getPost('employee_id');
             $id = (new EmployeeContractService($context->db()))->createContract($employeeId, $context->organizationId(), $context->userId(), $data);
             $context->audit('contract.created', 'contracts', $id);
-            $this->notifyEmployee($context, $employeeId, 'contract.signature.requested', 'Un contrat vous attend pour signature.', 'Contrat à signer', '/contrats/' . $id, 'contract', $id);
-            return redirect()->to('/contrats/' . $id)->with('success', 'Contrat créé en brouillon.');
+            return redirect()->to('/contrats/' . $id)->with('success', 'Contrat créé en brouillon. Générez son PDF après vérification des clauses pour ouvrir les signatures.');
         } catch (\Throwable $error) {
             log_message('error', 'Contract creation failed: {message}', ['message' => $error->getMessage()]);
             return $this->failure($error->getMessage(), false, '/contrats');
@@ -260,8 +641,7 @@ class EmployeeContracts extends BaseController
                 'reason' => trim((string) $this->request->getPost('reason')),
             ]);
             $context->audit('contract.amendment.created', 'contract_amendments', $amendmentId);
-            $this->notifyEmployee($context, (int) $contract['employee_id'], 'amendment.signature.requested', 'Un avenant vous attend pour signature.', 'Avenant à signer', '/contrats/' . $id, 'contract_amendments', $amendmentId);
-            return redirect()->to('/contrats/' . $id)->with('success', 'Avenant créé, en attente des signatures.');
+            return redirect()->to('/contrats/' . $id)->with('success', 'Avenant créé. Générez son PDF pour le rendre disponible aux signatures.');
         } catch (\Throwable $error) {
             return $this->failure($error->getMessage(), false, '/contrats/' . $id);
         }
@@ -315,7 +695,7 @@ class EmployeeContracts extends BaseController
         if (! $this->validate([
             'category_id' => 'required|is_natural_no_zero', 'group_id' => 'required|is_natural_no_zero',
             'effective_date' => 'required|valid_date[Y-m-d]', 'status' => 'required|in_list[estimated,validated,confirmed]',
-            'source' => 'required|in_list[hiring,amendment,questionnaire,dispute_decision]',
+            'source' => 'required|in_list[hiring]',
             'contract_id' => 'permit_empty|is_natural_no_zero',
             'collective_agreement_id' => 'permit_empty|is_natural_no_zero',
             'questionnaire_answers' => 'permit_empty|max_length[5000]',

@@ -1,0 +1,21 @@
+Example Database
+ [x] Model find all
+ [x] Soft delete leaves row
+
+Example Session
+ [x] Session simple
+
+Health
+ [x] Is defined app path
+ [x] Base url has been set
+
+Leave Service
+ [x] Business days exclude configured rest days and holidays
+ [x] Overlapping holiday and rest day is excluded only once from days
+ [x] Rejects invalid date ranges
+
+Termination Workflow Service (App\Libraries\TerminationWorkflowService)
+ [x] Completed months requires full calendar months
+ [x] Notice end date uses only configured day count
+ [x] Notice end date rejects unbounded input
+

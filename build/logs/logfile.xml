@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/phpunit.xml.dist" tests="11" assertions="16" errors="0" failures="0" skipped="0" time="0.173147">
+    <testsuite name="App" tests="11" assertions="16" errors="0" failures="0" skipped="0" time="0.173147">
+      <testsuite name="ExampleDatabaseTest" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/database/ExampleDatabaseTest.php" tests="2" assertions="3" errors="0" failures="0" skipped="0" time="0.151141">
+        <testcase name="testModelFindAll" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/database/ExampleDatabaseTest.php" line="17" class="ExampleDatabaseTest" classname="ExampleDatabaseTest" assertions="1" time="0.140616"/>
+        <testcase name="testSoftDeleteLeavesRow" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/database/ExampleDatabaseTest.php" line="28" class="ExampleDatabaseTest" classname="ExampleDatabaseTest" assertions="2" time="0.010525"/>
+      </testsuite>
+      <testsuite name="ExampleSessionTest" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/session/ExampleSessionTest.php" tests="1" assertions="1" errors="0" failures="0" skipped="0" time="0.001318">
+        <testcase name="testSessionSimple" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/session/ExampleSessionTest.php" line="10" class="ExampleSessionTest" classname="ExampleSessionTest" assertions="1" time="0.001318"/>
+      </testsuite>
+      <testsuite name="HealthTest" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/HealthTest.php" tests="2" assertions="3" errors="0" failures="0" skipped="0" time="0.006538">
+        <testcase name="testIsDefinedAppPath" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/HealthTest.php" line="12" class="HealthTest" classname="HealthTest" assertions="1" time="0.001033"/>
+        <testcase name="testBaseUrlHasBeenSet" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/HealthTest.php" line="17" class="HealthTest" classname="HealthTest" assertions="2" time="0.005506"/>
+      </testsuite>
+      <testsuite name="LeaveServiceTest" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/LeaveServiceTest.php" tests="3" assertions="3" errors="0" failures="0" skipped="0" time="0.010863">
+        <testcase name="testBusinessDaysExcludeConfiguredRestDaysAndHolidays" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/LeaveServiceTest.php" line="11" class="LeaveServiceTest" classname="LeaveServiceTest" assertions="1" time="0.009084"/>
+        <testcase name="testOverlappingHolidayAndRestDayIsExcludedOnlyOnceFromDays" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/LeaveServiceTest.php" line="23" class="LeaveServiceTest" classname="LeaveServiceTest" assertions="1" time="0.000916"/>
+        <testcase name="testRejectsInvalidDateRanges" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/LeaveServiceTest.php" line="35" class="LeaveServiceTest" classname="LeaveServiceTest" assertions="1" time="0.000863"/>
+      </testsuite>
+      <testsuite name="App\Libraries\TerminationWorkflowServiceTest" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/TerminationWorkflowServiceTest.php" tests="3" assertions="6" errors="0" failures="0" skipped="0" time="0.003286">
+        <testcase name="testCompletedMonthsRequiresFullCalendarMonths" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/TerminationWorkflowServiceTest.php" line="10" class="App\Libraries\TerminationWorkflowServiceTest" classname="App.Libraries.TerminationWorkflowServiceTest" assertions="3" time="0.002013"/>
+        <testcase name="testNoticeEndDateUsesOnlyConfiguredDayCount" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/TerminationWorkflowServiceTest.php" line="17" class="App\Libraries\TerminationWorkflowServiceTest" classname="App.Libraries.TerminationWorkflowServiceTest" assertions="2" time="0.000672"/>
+        <testcase name="testNoticeEndDateRejectsUnboundedInput" file="/home/ubuntu/Téléchargements/LEXORA_WORK_livraison/WORK/tests/unit/TerminationWorkflowServiceTest.php" line="23" class="App\Libraries\TerminationWorkflowServiceTest" classname="App.Libraries.TerminationWorkflowServiceTest" assertions="1" time="0.000602"/>
+      </testsuite>
+    </testsuite>
+  </testsuite>
+</testsuites>

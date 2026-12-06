@@ -13,6 +13,12 @@ class AuthFilter implements FilterInterface
         if (! session()->get('user_id')) {
             return redirect()->to('/connexion')->with('error', 'Connectez-vous pour continuer.');
         }
+
+        if (session()->get('must_change_password')
+            && trim($request->getUri()->getPath(), '/') !== 'changer-mot-de-passe') {
+            return redirect()->to('/changer-mot-de-passe')
+                ->with('error', 'Vous devez remplacer votre mot de passe provisoire avant de continuer.');
+        }
     }
 
     public function after(RequestInterface $request, ResponseInterface $response, $arguments = null)

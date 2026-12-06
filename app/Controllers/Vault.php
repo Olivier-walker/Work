@@ -211,11 +211,17 @@ class Vault extends BaseController
     public function download(int $id)
     {
         $context = new WorkspaceContext();
-        if (! $context->can('vault.view')) {
+        if (! $context->can('vault.view') && ! $context->can('contracts.view')) {
             return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
         }
         $document = $context->db()->table('documents')->where('id', $id)
             ->where('organization_id', $context->organizationId())->get()->getRowArray();
+        $isOwnDocument = $document && $context->employeeId()
+            && (int) $document['employee_id'] === $context->employeeId();
+        $isContractDocument = $document && ! empty($document['contract_id']) && $context->can('contracts.view');
+        if (! $context->can('vault.view') && ! $isOwnDocument && ! $isContractDocument) {
+            return redirect()->to('/tableau-de-bord')->with('error', 'Ce document n’est pas accessible à votre compte.');
+        }
         if ($document && ! $context->hasAnyRole(['admin', 'rh', 'manager', 'juriste'])
             && (int) $document['employee_id'] !== (int) ($context->employeeId() ?? 0)) {
             return redirect()->to('/coffre-fort')->with('error', 'Ce document n’est pas accessible à votre compte.');

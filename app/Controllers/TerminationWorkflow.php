@@ -3,6 +3,8 @@
 namespace App\Controllers;
 
 use App\Libraries\TerminationWorkflowService;
+use App\Libraries\EmployeeContractService;
+use App\Libraries\NotificationService;
 use App\Libraries\WorkspaceContext;
 use InvalidArgumentException;
 use Throwable;
@@ -33,6 +35,7 @@ class TerminationWorkflow extends BaseController
                 'terminations' => $canManageTerminations ? $service->terminations() : [],
                 'canManageTerminations' => $canManageTerminations,
                 'canSimulate' => $canSimulate,
+                'canSignAsEmployer' => $context->can('contracts.sign'),
             ]);
         } catch (Throwable $exception) {
             log_message('error', 'Termination workflow page failed: {message}', ['message' => $exception->getMessage()]);
@@ -137,14 +140,64 @@ class TerminationWorkflow extends BaseController
             if (! $context->can('terminations.manage')) {
                 return redirect()->to('/tableau-de-bord')->with('error', 'Vous ne disposez pas des droits nécessaires.');
             }
-            $service = new TerminationWorkflowService($context);
-            $service->addDocument($terminationId, $this->request->getPost());
+            $documentId = (new TerminationWorkflowService($context))->addDocument($terminationId, $this->request->getPost());
+            if (($this->request->getPost('status') ?? 'draft') === 'awaiting_signature') {
+                $employee = $context->db()->table('contract_terminations t')
+                    ->select('e.user_id')->join('employees e', 'e.id = t.employee_id')
+                    ->where('t.id', $terminationId)->where('t.organization_id', $context->organizationId())
+                    ->get()->getRowArray();
+                if (! empty($employee['user_id'])) {
+                    (new NotificationService($context->db()))->notify(
+                        (int) $employee['user_id'],
+                        'termination.document.signature_requested',
+                        'Un document de fin de contrat attend votre signature.',
+                        $context->organizationId(),
+                        'Document à signer',
+                        site_url('mon-espace'),
+                        'termination_document',
+                        $documentId
+                    );
+                }
+            }
             return redirect()->to('/fins-contrat')->with('success', 'Document ajouté au dossier.');
         } catch (InvalidArgumentException $exception) {
             return redirect()->back()->withInput()->with('error', $exception->getMessage());
         } catch (Throwable $exception) {
             log_message('error', 'Termination document save failed: {message}', ['message' => $exception->getMessage()]);
             return redirect()->back()->withInput()->with('error', 'Le document n’a pas pu être ajouté.');
+        }
+    }
+
+    public function signDocument(int $documentId, string $party)
+    {
+        $context = new WorkspaceContext();
+        $path = $party === 'employee' ? '/mon-espace' : '/fins-contrat';
+        if (($party === 'employer' && ! $context->can('contracts.sign'))
+            || ($party === 'employee' && ! $context->employeeId())
+            || ! in_array($party, ['employer', 'employee'], true)) {
+            return redirect()->to($path)->with('error', 'Vous ne disposez pas des droits nécessaires.');
+        }
+        if ($this->request->getPost('acknowledgement') !== 'yes') {
+            return redirect()->to($path)->with('error', 'Confirmez votre intention de signer.');
+        }
+        try {
+            (new EmployeeContractService($context->db()))->sign(
+                $documentId,
+                'termination_document',
+                $party,
+                $context->organizationId(),
+                $context->userId(),
+                $context->employeeId(),
+                $this->request->getIPAddress(),
+                substr((string) $this->request->getUserAgent(), 0, 255)
+            );
+            $context->audit('termination.document.signed.' . $party, 'termination_document', $documentId);
+            return redirect()->to($path)->with('success', 'Signature horodatée et empreinte enregistrées. Cela ne constitue pas une attestation de suffisance juridique.');
+        } catch (InvalidArgumentException $exception) {
+            return redirect()->to($path)->with('error', $exception->getMessage());
+        } catch (Throwable $exception) {
+            log_message('error', 'Termination document signature failed: {message}', ['message' => $exception->getMessage()]);
+            return redirect()->to($path)->with('error', 'La signature ne peut pas être enregistrée pour le moment.');
         }
     }
 

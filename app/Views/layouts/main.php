@@ -35,11 +35,13 @@ body{min-height:100vh;margin:0;padding:18px;color:var(--ink);font-family:Inter,"
  <small class="px-3">ESPACE DE GESTION</small>
  <nav class="nav flex-column mt-2">
  <a class="nav-link" href="<?= site_url('tableau-de-bord') ?>"><i class="bi bi-grid me-2"></i>Tableau de bord</a>
+ <?php if (in_array('employee', session()->get('user_roles') ?? [], true)): ?><a class="nav-link" href="<?= site_url('mon-espace') ?>"><i class="bi bi-person-workspace me-2"></i>Mon espace salarié</a><?php endif ?>
  <small class="px-3 mt-3">RESSOURCES HUMAINES</small>
  <?php foreach (['employes'=>'Employés','contrats'=>'Contrats','avenants'=>'Avenants','conges'=>'Congés et absences','presences'=>'Présences','fins-contrat'=>'Embauche / Fin de contrat','classifications'=>'Classifications'] as $s=>$l): ?>
  <?php $paths = ['employes'=>'employes','contrats'=>'contrats','avenants'=>'contrats','conges'=>'conges','presences'=>'conges','fins-contrat'=>'fins-contrat','classifications'=>'employes']; ?>
  <a class="nav-link" href="<?= site_url($paths[$s]) ?>"><i class="bi bi-chevron-right me-2"></i><?= esc($l) ?></a>
  <?php endforeach ?>
+ <?php if (array_intersect(['admin', 'rh', 'juriste'], session()->get('user_roles') ?? [])): ?><a class="nav-link" href="<?= site_url('demandes-salaries') ?>"><i class="bi bi-inbox me-2"></i>Demandes salariés</a><?php endif ?>
  <small class="px-3 mt-3">JURIDIQUE & DOCUMENTS</small>
  <?php foreach (['bibliotheque-juridique'=>'Bibliothèque juridique','articles-juridiques'=>'Articles juridiques','documents'=>'Coffre-fort documentaire','dossiers'=>'Dossiers juridiques','evenements'=>'Chronologie'] as $s=>$l): ?>
  <?php $paths = ['bibliotheque-juridique'=>'bibliotheque-juridique','articles-juridiques'=>'bibliotheque-juridique','documents'=>'coffre-fort','dossiers'=>'litiges','evenements'=>'evenements']; ?>
