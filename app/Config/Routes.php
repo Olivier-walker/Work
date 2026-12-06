@@ -24,6 +24,7 @@ $routes->group('', ['filter' => 'auth'], static function ($routes) {
     $routes->get('employes/(:num)', 'EmployeeContracts::employee/$1');
     $routes->post('employes/(:num)', 'EmployeeContracts::updateEmployee/$1');
     $routes->post('employes/(:num)/embauche', 'EmployeeContracts::onboard/$1');
+    $routes->post('employes/(:num)/acces', 'EmployeeContracts::createAccess/$1');
     $routes->post('employes/(:num)/classification', 'EmployeeContracts::classification/$1');
     $routes->get('employes/(:num)/groupe', 'EmployeeContracts::groupAtDate/$1');
     $routes->post('employes/(:num)/salaires', 'EmployeeContracts::salary/$1');

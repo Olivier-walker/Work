@@ -27,6 +27,22 @@ $currentGroup = $context['group'] ?? [];
         <div class="col-md-3"><strong>Poste</strong><br><?= esc($employee['job_title'] ?? '—') ?></div>
     </div>
     <?php if ($canManage): ?>
+    <div class="mt-3 small">
+        <?php if (! empty($employee['user_id'])): ?>
+            <span class="badge text-bg-success">Compte de connexion lié</span>
+        <?php else: ?>
+        <details><summary class="text-primary">Créer l’accès de connexion du salarié</summary>
+            <form method="post" action="<?= site_url('employes/' . (int) $employee['id'] . '/acces') ?>" class="row g-2 mt-1"><?= csrf_field() ?>
+                <div class="col-md-4"><input type="email" class="form-control" name="email" value="<?= esc($employee['email'] ?? '') ?>" placeholder="E-mail de connexion" required></div>
+                <div class="col-md-4"><input type="password" class="form-control" name="password" minlength="12" maxlength="128" placeholder="Mot de passe temporaire (12 caractères min.)" required autocomplete="new-password"></div>
+                <div class="col-md-4"><button class="btn btn-primary btn-sm">Créer le compte</button></div>
+            </form>
+            <p class="muted mt-1 mb-0">Le salarié obtient le rôle « Employé » et voit son propre tableau de bord.</p>
+        </details>
+        <?php endif ?>
+    </div>
+    <?php endif ?>
+    <?php if ($canManage): ?>
     <details class="mt-3"><summary class="text-primary">Modifier le profil</summary>
         <form method="post" action="<?= site_url('employes/' . (int) $employee['id']) ?>" class="row g-3 mt-1">
             <?= csrf_field() ?>
@@ -46,14 +62,15 @@ $currentGroup = $context['group'] ?? [];
     <div class="d-flex flex-wrap justify-content-between gap-2 align-items-center"><h3 class="h5 mb-0">Classification effective à une date</h3><form method="get" action="<?= site_url('employes/' . (int) $employee['id'] . '/groupe') ?>" class="d-flex gap-2"><input type="date" class="form-control form-control-sm" name="date" value="<?= esc($context['as_of']) ?>" required><button class="btn btn-sm btn-outline-primary">Consulter</button></form></div>
     <p class="small muted mt-2 mb-0">Le statut est conservé tel que saisi (estimé, validé ou confirmé). Une classification historique est prioritaire ; en son absence, le groupe du contrat est présenté comme estimé.</p>
     <?php if ($canManageContracts): ?>
-    <details class="mt-3"><summary class="text-primary">Ajouter un changement de catégorie / groupe</summary>
+    <details class="mt-3"><summary class="text-primary">Classer le salarié (embauche, questionnaire, décision de litige)</summary>
+        <p class="small muted mt-2 mb-0">Un changement de poste, de salaire ou de groupe en cours de contrat se fait par <strong>avenant</strong> signé des deux parties, depuis le contrat concerné (voir « Contrats et avenants » plus bas).</p>
         <form method="post" action="<?= site_url('employes/' . (int) $employee['id'] . '/classification') ?>" class="row g-3 mt-1">
             <?= csrf_field() ?>
             <div class="col-md-3"><label class="form-label">Catégorie</label><select class="form-select" name="category_id" required><option value="">Choisir</option><?php foreach ($categories as $category): ?><option value="<?= (int) $category['id'] ?>"><?= esc($category['label']) ?></option><?php endforeach ?></select></div>
             <div class="col-md-3"><label class="form-label">Groupe</label><select class="form-select" name="group_id" required><option value="">Choisir</option><?php foreach ($groups as $group): ?><option value="<?= (int) $group['id'] ?>"><?= esc('Groupe ' . $group['group_number'] . ' — ' . $group['label']) ?></option><?php endforeach ?></select></div>
             <div class="col-md-2"><label class="form-label">Date d’effet</label><input type="date" class="form-control" name="effective_date" required></div>
             <div class="col-md-2"><label class="form-label">Statut</label><select class="form-select" name="status"><option value="estimated">Estimé</option><option value="validated">Validé</option><option value="confirmed">Confirmé</option></select></div>
-            <div class="col-md-2"><label class="form-label">Origine</label><select class="form-select" name="source"><option value="hiring">Embauche</option><option value="amendment">Avenant</option><option value="questionnaire">Questionnaire</option><option value="dispute_decision">Décision litige</option></select></div>
+            <div class="col-md-2"><label class="form-label">Origine</label><select class="form-select" name="source"><option value="hiring">Embauche</option><option value="questionnaire">Questionnaire</option><option value="dispute_decision">Décision litige</option></select></div>
             <div class="col-md-3"><label class="form-label">Contrat (facultatif)</label><select class="form-select" name="contract_id"><option value="">—</option><?php foreach ($employee['contracts'] as $contract): ?><option value="<?= (int) $contract['id'] ?>"><?= esc($contract['reference']) ?></option><?php endforeach ?></select></div>
             <div class="col-md-6"><label class="form-label">Réponses au questionnaire (JSON, facultatif)</label><textarea class="form-control" name="questionnaire_answers" rows="2"></textarea></div>
             <div class="col-12"><button class="btn btn-primary">Ajouter à l’historique</button></div>
@@ -89,9 +106,9 @@ $currentGroup = $context['group'] ?? [];
 <?php endif ?>
 
 <div class="panel p-3 mb-4">
-    <div class="d-flex justify-content-between align-items-center mb-2"><h3 class="h5 mb-0">Contrats</h3></div>
+    <div class="d-flex justify-content-between align-items-center mb-2"><h3 class="h5 mb-0">Contrats et avenants</h3></div>
     <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Référence</th><th>Type</th><th>Période</th><th>Statut</th><th></th></tr></thead><tbody>
-        <?php foreach ($employee['contracts'] as $contract): ?><tr><td><?= esc($contract['reference']) ?></td><td><?= esc($contract['contract_type_label']) ?></td><td><?= esc($contract['start_date'] . ' — ' . ($contract['end_date'] ?: 'indéterminée')) ?></td><td><?= esc($contract['status']) ?></td><td><a href="<?= site_url('contrats/' . (int) $contract['id']) ?>">Détails</a></td></tr><?php endforeach ?>
+        <?php foreach ($employee['contracts'] as $contract): ?><tr><td><?= esc($contract['reference']) ?></td><td><?= esc($contract['contract_type_label']) ?></td><td><?= esc($contract['start_date'] . ' — ' . ($contract['end_date'] ?: 'indéterminée')) ?></td><td><?= esc($contract['status']) ?></td><td><a href="<?= site_url('contrats/' . (int) $contract['id']) ?>">Détails et avenants</a></td></tr><?php endforeach ?>
         <?php if (! $employee['contracts']): ?><tr><td colspan="5" class="muted">Aucun contrat.</td></tr><?php endif ?>
     </tbody></table></div>
 </div>

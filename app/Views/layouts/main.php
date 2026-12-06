@@ -33,22 +33,57 @@ body{min-height:100vh;margin:0;padding:18px;color:var(--ink);font-family:Inter,"
 <aside class="sidebar p-3">
  <div class="brand fs-5 px-2 py-3"><i class="bi bi-shield-check me-2"></i>LEXORA WORK</div>
  <small class="px-3">ESPACE DE GESTION</small>
+ <?php
+ // Menu selon les droits : un salarié simple ne voit que son espace personnel.
+ $menu = [];
+ try {
+     $nav = new \App\Libraries\WorkspaceContext();
+     $myId = $nav->employeeId();
+     $isStaff = $nav->can('employees.view') || $nav->can('contracts.view') || $nav->can('users.manage');
+     $has = static fn (string ...$p): bool => array_reduce($p, static fn ($c, $x) => $c || $nav->can($x), false);
+     if (! $isStaff && $myId) {
+         $menu = [
+             ['', [['Mon tableau de bord', 'tableau-de-bord']]],
+             ['MON ESPACE', [['Mon dossier', 'employes/' . $myId], ['Mon contrat et mes avenants', 'contrats'], ['Mes congés', 'conges'], ['Mes documents', 'coffre-fort']]],
+             ['OUTILS', [['Simulateurs', 'simulations'], ['Bibliothèque juridique', 'bibliotheque-juridique'], ['Apprentissage', 'apprentissage'], ['Notifications', 'notifications']]],
+         ];
+     } else {
+         $menu = [
+             ['', [['Tableau de bord', 'tableau-de-bord']]],
+             ['RESSOURCES HUMAINES', [
+                 $has('employees.view') ? ['Employés', 'employes'] : null,
+                 $has('contracts.view') ? ['Contrats', 'contrats'] : null,
+                 $has('leaves.request', 'leaves.approve') ? ['Congés et absences', 'conges'] : null,
+                 $has('terminations.manage') ? ['Embauche / Fin de contrat', 'fins-contrat'] : null,
+             ]],
+             ['JURIDIQUE & DOCUMENTS', [
+                 $has('legal.library.view') ? ['Bibliothèque juridique', 'bibliotheque-juridique'] : null,
+                 $has('vault.view') ? ['Coffre-fort documentaire', 'coffre-fort'] : null,
+                 $has('disputes.manage') ? ['Dossiers juridiques', 'litiges'] : null,
+                 $has('employees.view') ? ['Chronologie', 'evenements'] : null,
+             ]],
+             ['PILOTAGE', [
+                 $has('simulators.use') ? ['Simulateurs', 'simulations'] : null,
+                 $has('employees.view', 'disputes.manage') ? ['Conformité', 'conformite'] : null,
+                 ['Apprentissage', 'apprentissage'],
+                 ['Notifications', 'notifications'],
+                 $has('users.manage') ? ['Organisations', 'organisations'] : null,
+                 $has('users.manage') ? ['Utilisateurs et rôles', 'utilisateurs'] : null,
+                 $has('leaves.settings') ? ['Paramètres congés', 'conges/parametres'] : null,
+                 $has('audit.view', 'users.manage') ? ['Journal d’audit', 'journal-audit'] : null,
+             ]],
+         ];
+     }
+ } catch (\Throwable $e) {
+     $menu = [['', [['Tableau de bord', 'tableau-de-bord']]]];
+ }
+ ?>
  <nav class="nav flex-column mt-2">
- <a class="nav-link" href="<?= site_url('tableau-de-bord') ?>"><i class="bi bi-grid me-2"></i>Tableau de bord</a>
- <small class="px-3 mt-3">RESSOURCES HUMAINES</small>
- <?php foreach (['employes'=>'Employés','contrats'=>'Contrats','avenants'=>'Avenants','conges'=>'Congés et absences','presences'=>'Présences','fins-contrat'=>'Embauche / Fin de contrat','classifications'=>'Classifications'] as $s=>$l): ?>
- <?php $paths = ['employes'=>'employes','contrats'=>'contrats','avenants'=>'contrats','conges'=>'conges','presences'=>'conges','fins-contrat'=>'fins-contrat','classifications'=>'employes']; ?>
- <a class="nav-link" href="<?= site_url($paths[$s]) ?>"><i class="bi bi-chevron-right me-2"></i><?= esc($l) ?></a>
+ <?php foreach ($menu as [$group, $items]): $items = array_values(array_filter($items)); if (! $items) continue; ?>
+ <?php if ($group !== ''): ?><small class="px-3 mt-3"><?= esc($group) ?></small><?php endif ?>
+ <?php foreach ($items as [$label, $path]): ?>
+ <a class="nav-link" href="<?= site_url($path) ?>"><i class="bi bi-chevron-right me-2"></i><?= esc($label) ?></a>
  <?php endforeach ?>
- <small class="px-3 mt-3">JURIDIQUE & DOCUMENTS</small>
- <?php foreach (['bibliotheque-juridique'=>'Bibliothèque juridique','articles-juridiques'=>'Articles juridiques','documents'=>'Coffre-fort documentaire','dossiers'=>'Dossiers juridiques','evenements'=>'Chronologie'] as $s=>$l): ?>
- <?php $paths = ['bibliotheque-juridique'=>'bibliotheque-juridique','articles-juridiques'=>'bibliotheque-juridique','documents'=>'coffre-fort','dossiers'=>'litiges','evenements'=>'evenements']; ?>
- <a class="nav-link" href="<?= site_url($paths[$s]) ?>"><i class="bi bi-chevron-right me-2"></i><?= esc($l) ?></a>
- <?php endforeach ?>
- <small class="px-3 mt-3">PILOTAGE</small>
- <?php foreach (['simulations'=>'Simulateurs','conformite'=>'Conformité','apprentissage'=>'Apprentissage','notifications'=>'Notifications','organisations'=>'Organisations','utilisateurs'=>'Utilisateurs et rôles','roles'=>'Rôles','parametres-conges'=>'Paramètres congés','journal-audit'=>'Journal d’audit'] as $s=>$l): ?>
- <?php $paths = ['simulations'=>'simulations','conformite'=>'conformite','apprentissage'=>'apprentissage','notifications'=>'notifications','organisations'=>'organisations','utilisateurs'=>'utilisateurs','roles'=>'utilisateurs','parametres-conges'=>'conges/parametres','journal-audit'=>'journal-audit']; ?>
- <a class="nav-link" href="<?= site_url($paths[$s]) ?>"><i class="bi bi-chevron-right me-2"></i><?= esc($l) ?></a>
  <?php endforeach ?>
  </nav>
  <div class="mt-4 px-2 small"><?= esc(session()->get('user_name') ?? '') ?><br><form method="post" action="<?= site_url('deconnexion') ?>"><?= csrf_field() ?><button class="btn btn-link text-light p-0 small">Se déconnecter</button></form></div>

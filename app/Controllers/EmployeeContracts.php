@@ -113,6 +113,59 @@ class EmployeeContracts extends BaseController
         }
     }
 
+    /** Crée le compte de connexion d'un salarié (rôle Employé) et le lie à sa fiche. */
+    public function createAccess(int $id)
+    {
+        $context = new WorkspaceContext();
+        $back = '/employes/' . $id;
+        if (! $context->can('employees.manage')) {
+            return $this->failure('Vous ne disposez pas des droits nécessaires.', false, $back);
+        }
+        $db = $context->db();
+        $employee = $db->table('employees')->where('id', $id)->where('organization_id', $context->organizationId())->get()->getRowArray();
+        if (! $employee) {
+            return $this->failure('Employé introuvable dans cette organisation.', false, '/employes');
+        }
+        if (! empty($employee['user_id'])) {
+            return $this->failure('Ce salarié a déjà un compte de connexion.', false, $back);
+        }
+        $email = strtolower(trim((string) $this->request->getPost('email')));
+        $password = (string) $this->request->getPost('password');
+        if (! filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
+            return $this->failure('Adresse e-mail invalide.', true, $back);
+        }
+        if (strlen($password) < 12 || strlen($password) > 128) {
+            return $this->failure('Le mot de passe temporaire doit comporter entre 12 et 128 caractères.', true, $back);
+        }
+        if ($db->table('users')->where('email', $email)->countAllResults()) {
+            return $this->failure('Cette adresse e-mail est déjà utilisée par un compte.', true, $back);
+        }
+        $role = $db->table('roles')->where('code', 'employee')->get()->getRowArray();
+        if (! $role) {
+            return $this->failure('Le rôle « Employé » n’est pas initialisé (lancer le seeder de référence).', false, $back);
+        }
+        $now = date('Y-m-d H:i:s');
+        $db->transStart();
+        $db->table('users')->insert([
+            'name' => trim($employee['first_name'] . ' ' . $employee['last_name']), 'email' => $email,
+            'password_hash' => password_hash($password, PASSWORD_DEFAULT), 'locale' => 'fr', 'is_active' => 1,
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $userId = (int) $db->insertID();
+        $db->table('organization_users')->insert([
+            'organization_id' => $context->organizationId(), 'user_id' => $userId, 'position_title' => $employee['job_title'],
+            'is_active' => 1, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $db->table('user_roles')->insert(['user_id' => $userId, 'role_id' => $role['id'], 'organization_id' => $context->organizationId(), 'created_at' => $now]);
+        $db->table('employees')->where('id', $id)->update(['user_id' => $userId, 'updated_at' => $now]);
+        $db->transComplete();
+        if (! $db->transStatus()) {
+            return $this->failure('Le compte n’a pas pu être créé.', false, $back);
+        }
+        $context->audit('employee.access.created', 'employees', $id);
+        return redirect()->to($back)->with('success', 'Compte créé : le salarié peut se connecter avec cet e-mail et le mot de passe temporaire.');
+    }
+
     public function contracts()
     {
         $context = new WorkspaceContext();
@@ -312,10 +365,13 @@ class EmployeeContracts extends BaseController
         if (! $context->can('contracts.manage')) {
             return $this->failure('Vous ne disposez pas des droits nécessaires.', false, '/employes/' . $id);
         }
+        if ($this->request->getPost('source') === 'amendment') {
+            return $this->failure('Un changement de groupe passe par un avenant signé : ouvrez le contrat et créez l’avenant.', true, '/employes/' . $id);
+        }
         if (! $this->validate([
             'category_id' => 'required|is_natural_no_zero', 'group_id' => 'required|is_natural_no_zero',
             'effective_date' => 'required|valid_date[Y-m-d]', 'status' => 'required|in_list[estimated,validated,confirmed]',
-            'source' => 'required|in_list[hiring,amendment,questionnaire,dispute_decision]',
+            'source' => 'required|in_list[hiring,questionnaire,dispute_decision]',
             'contract_id' => 'permit_empty|is_natural_no_zero',
             'collective_agreement_id' => 'permit_empty|is_natural_no_zero',
             'questionnaire_answers' => 'permit_empty|max_length[5000]',

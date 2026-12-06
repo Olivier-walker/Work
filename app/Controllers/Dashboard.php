@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\EmployeeContractService;
+use App\Libraries\LeaveService;
 use App\Libraries\WorkspaceContext;
 
 class Dashboard extends BaseController
@@ -11,6 +13,10 @@ class Dashboard extends BaseController
         $context = new WorkspaceContext();
         $db = $context->db();
         $organizationId = $context->organizationId();
+        $isStaff = $context->can('employees.view') || $context->can('contracts.view') || $context->can('users.manage');
+        if (! $isStaff && $context->employeeId()) {
+            return $this->employeeDashboard($context);
+        }
         $stats = [
             'employees' => $context->can('employees.view')
                 ? $db->table('employees')->where('organization_id', $organizationId)->countAllResults() : 0,
@@ -35,5 +41,56 @@ class Dashboard extends BaseController
         if (! $context->can('leaves.approve')) $leaveQuery->where('employee_id', $context->employeeId() ?? 0);
         $recentLeaves = $leaveQuery->orderBy('id', 'DESC')->limit(5)->get()->getResultArray();
         return view('dashboard/index', compact('stats', 'recentCases', 'recentLeaves'));
+    }
+
+    /** Tableau de bord personnel du salarié : uniquement ses propres données. */
+    private function employeeDashboard(WorkspaceContext $context)
+    {
+        $db = $context->db();
+        $organizationId = $context->organizationId();
+        $employeeId = (int) $context->employeeId();
+        $contracts = new EmployeeContractService($db);
+        $overview = $contracts->employeeContext($employeeId, $organizationId);
+        $balance = (new LeaveService($db))->balance($employeeId, $organizationId);
+
+        // Avenants et contrats en attente de signature du salarié
+        $pendingSignatures = [];
+        $myContracts = $db->table('contracts')->select('id, reference, status')
+            ->where('employee_id', $employeeId)->where('organization_id', $organizationId)->get()->getResultArray();
+        foreach ($myContracts as $contract) {
+            $contractSigned = $db->table('electronic_signatures')->where('signable_type', 'contract')
+                ->where('signable_id', $contract['id'])->where('signer_role', 'employee')->countAllResults();
+            if ($contract['status'] !== 'ended' && ! $contractSigned) {
+                $pendingSignatures[] = ['label' => 'Contrat ' . $contract['reference'], 'contract_id' => (int) $contract['id']];
+            }
+            $amendments = $db->table('contract_amendments')->where('contract_id', $contract['id'])
+                ->whereNotIn('status', ['signed', 'cancelled'])->get()->getResultArray();
+            foreach ($amendments as $amendment) {
+                $signed = $db->table('amendment_signatures')->where('amendment_id', $amendment['id'])->where('party', 'employee')->countAllResults();
+                if (! $signed) {
+                    $pendingSignatures[] = ['label' => 'Avenant n°' . $amendment['amendment_number'] . ' du contrat ' . $contract['reference'], 'contract_id' => (int) $contract['id']];
+                }
+            }
+        }
+
+        $leaves = $db->table('leave_requests lr')->select('lr.*, lt.label AS leave_type_label')
+            ->join('leave_types lt', 'lt.id = lr.leave_type_id')
+            ->where('lr.employee_id', $employeeId)->where('lr.organization_id', $organizationId)
+            ->orderBy('lr.id', 'DESC')->limit(5)->get()->getResultArray();
+        $notifications = $db->table('notifications')->where('user_id', $context->userId())
+            ->groupStart()->where('organization_id', $organizationId)->orWhere('organization_id', null)->groupEnd()
+            ->where('read_at', null)->orderBy('id', 'DESC')->limit(5)->get()->getResultArray();
+        $documents = $db->table('documents')->where('organization_id', $organizationId)->where('employee_id', $employeeId)->countAllResults();
+
+        return view('dashboard/employee', [
+            'title' => 'Mon tableau de bord',
+            'overview' => $overview,
+            'balance' => $balance,
+            'pendingSignatures' => $pendingSignatures,
+            'leaves' => $leaves,
+            'notifications' => $notifications,
+            'documents' => $documents,
+            'employeeId' => $employeeId,
+        ]);
     }
 }

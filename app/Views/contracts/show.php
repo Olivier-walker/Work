@@ -59,10 +59,17 @@ $signatureRoles = array_column($contract['signatures'], 'signer_role');
 </div>
 
 <div class="panel p-3 mb-4">
-    <h3 class="h5">Avenants</h3>
-    <div class="table-responsive"><table class="table table-sm"><thead><tr><th>N°</th><th>Effet</th><th>Changement</th><th>Motif</th><th>Statut</th><th>Signatures</th></tr></thead><tbody>
+    <h3 class="h5 mb-1">Avenants de ce contrat</h3>
+    <p class="small muted">Tout changement de poste, de salaire ou de groupe passe par un avenant signé des deux parties. Le groupe retenu pour un préavis est celui du dernier avenant signé.</p>
+    <div class="table-responsive"><table class="table table-sm"><thead><tr><th>N°</th><th>Effet</th><th>Ce qui change</th><th>Motif</th><th>Statut</th><th>Signatures</th></tr></thead><tbody>
         <?php foreach ($contract['amendments'] as $amendment): $parties = array_column($amendment['signatures'] ?? [], 'party'); ?>
-            <tr><td><?= (int) $amendment['amendment_number'] ?></td><td><?= esc($amendment['effective_date']) ?></td><td><?= esc($amendment['change_type']) ?></td><td><?= esc($amendment['reason'] ?? '') ?></td><td><?= esc($amendment['status']) ?></td><td><?= esc(implode(', ', $parties) ?: '—') ?></td></tr>
+            <tr><td><?= (int) $amendment['amendment_number'] ?></td><td><?= esc($amendment['effective_date']) ?></td><td><?php
+                $changes = [];
+                if (! empty($amendment['new_job_title'])) $changes[] = 'Poste : ' . $amendment['new_job_title'];
+                if ($amendment['new_salary'] !== null && $amendment['new_salary'] !== '') $changes[] = 'Salaire : ' . number_format((float) $amendment['new_salary'], 0, ',', ' ') . ' ' . $contract['salary_currency'];
+                foreach ($groups as $g) { if ((int) $g['id'] === (int) ($amendment['new_group_id'] ?? 0)) $changes[] = 'Groupe : ' . $g['label']; }
+                echo $changes ? implode('<br>', array_map('esc', $changes)) : esc($amendment['change_type']);
+            ?></td><td><?= esc($amendment['reason'] ?? '') ?></td><td><?= esc($amendment['status']) ?></td><td><?= esc(implode(', ', $parties) ?: '—') ?></td></tr>
             <?php if ($amendment['status'] !== 'signed' && $amendment['status'] !== 'cancelled'): ?>
                 <tr><td colspan="6"><div class="d-flex gap-2">
                     <?php if ($canSignAsEmployer && ! in_array('employer', $parties, true)): ?><form method="post" action="<?= site_url('contrats/avenants/' . (int) $amendment['id'] . '/signature/employer') ?>"><?= csrf_field() ?><input type="hidden" name="contract_id" value="<?= (int) $contract['id'] ?>"><input type="hidden" name="acknowledgement" value="yes"><button class="btn btn-sm btn-outline-primary">Signer comme employeur</button></form><?php endif ?>

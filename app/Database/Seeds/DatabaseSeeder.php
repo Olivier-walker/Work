@@ -3,26 +3,14 @@
 namespace App\Database\Seeds;
 
 /**
- * Jeu de données identique chez Tsiory et Olivier.
+ * Seeder par défaut : données de référence uniquement, SANS donnée de test.
  *   php spark db:seed DatabaseSeeder
- * L'ordre compte (clés étrangères) : ne pas le modifier.
+ * Pour les données de démonstration : php spark db:seed DemoSeeder
  */
 class DatabaseSeeder extends LexoraSeeder
 {
     public function run(): void
     {
-        // Socle commun (figé)
-        $this->call('SocleSeeder');
-        $this->call('EmployeesSeeder');
-        $this->call('ContractsSeeder');
-
-        // Part de Tsiory
-        $this->call('CongesSeeder');
-        $this->call('SimulateursSeeder');
-        $this->call('FinContratSeeder');
-
-        // Part d'Olivier
-        $this->call('LitigesSeeder');
-        $this->call('ModulesRestantsSeeder');
+        $this->call('ReferenceSeeder');
     }
 }

@@ -20,52 +20,16 @@ class SocleSeeder extends LexoraSeeder
             'notes'          => 'Valeurs fictives pour le développement.',
         ]);
 
-        // --- Rôles
-        $roles = [
-            'admin'    => ['Administrateur', 'Accès complet à la plateforme'],
-            'rh'       => ['Responsable RH', 'Gère employés, contrats, congés et fins de contrat'],
-            'manager'  => ['Manager', 'Valide les demandes de congé de son équipe'],
-            'employee' => ['Employé', 'Consulte son dossier et fait ses demandes'],
-            'juriste'  => ['Juriste', 'Bibliothèque juridique, litiges, conciliation'],
-        ];
+        // --- Rôles, permissions et droits : même définition que le seeder de référence
         $roleIds = [];
-        foreach ($roles as $code => [$label, $desc]) {
+        foreach (ReferenceSeeder::ROLES as $code => [$label, $desc]) {
             $roleIds[$code] = $this->put('roles', ['code' => $code, 'label' => $label, 'description' => $desc]);
         }
-
-        // --- Permissions (code => [libellé, module])
-        $permissions = [
-            'users.manage'          => ['Gérer les utilisateurs et rôles', 'socle'],
-            'audit.view'            => ['Consulter le journal d\'audit', 'socle'],
-            'employees.view'        => ['Voir les employés', 'employes'],
-            'employees.manage'      => ['Créer / modifier les employés', 'employes'],
-            'contracts.view'        => ['Voir les contrats', 'contrats'],
-            'contracts.manage'      => ['Créer / modifier les contrats et avenants', 'contrats'],
-            'contracts.sign'        => ['Signer un contrat ou un avenant', 'contrats'],
-            'leaves.request'        => ['Faire une demande de congé', 'conges'],
-            'leaves.approve'        => ['Valider les demandes de congé', 'conges'],
-            'leaves.settings'       => ['Paramétrer la politique de congés', 'conges'],
-            'simulators.use'        => ['Utiliser les simulateurs', 'simulateurs'],
-            'terminations.manage'   => ['Gérer les fins de contrat', 'fin-de-contrat'],
-            'disputes.manage'       => ['Gérer litiges et conciliations', 'litiges'],
-            'legal.library.view'    => ['Consulter la bibliothèque juridique', 'juridique'],
-            'legal.library.manage'  => ['Alimenter la bibliothèque juridique', 'juridique'],
-            'vault.view'            => ['Consulter le coffre-fort documentaire', 'coffre-fort'],
-            'vault.manage'          => ['Gérer le coffre-fort documentaire', 'coffre-fort'],
-        ];
         $permIds = [];
-        foreach ($permissions as $code => [$label, $module]) {
+        foreach (ReferenceSeeder::PERMISSIONS as $code => [$label, $module]) {
             $permIds[$code] = $this->put('permissions', ['code' => $code, 'label' => $label, 'module' => $module]);
         }
-
-        $grants = [
-            'admin'    => array_keys($permissions),
-            'rh'       => ['employees.view', 'employees.manage', 'contracts.view', 'contracts.manage', 'contracts.sign', 'leaves.request', 'leaves.approve',
-                           'leaves.settings', 'simulators.use', 'terminations.manage', 'disputes.manage', 'legal.library.view', 'vault.view', 'vault.manage'],
-            'manager'  => ['employees.view', 'leaves.request', 'leaves.approve', 'simulators.use', 'legal.library.view', 'vault.view'],
-            'employee' => ['leaves.request', 'simulators.use', 'legal.library.view', 'vault.view'],
-            'juriste'  => ['employees.view', 'contracts.view', 'disputes.manage', 'legal.library.view', 'legal.library.manage', 'audit.view', 'simulators.use'],
-        ];
+        $grants = ReferenceSeeder::grants();
         foreach ($grants as $role => $codes) {
             foreach ($codes as $code) {
                 $this->put('role_permissions', ['role_id' => $roleIds[$role], 'permission_id' => $permIds[$code]], null);

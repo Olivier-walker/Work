@@ -6,7 +6,8 @@
 3. Créer une base `lexora_work` en MySQL 8 avec `utf8mb4`.
 4. Installer les dépendances Composer du projet.
 5. Exécuter `php spark migrate`.
-6. Pour charger les données de démonstration sur une base vide uniquement : `php spark db:seed DatabaseSeeder`.
+6. Initialiser la base avec des **données réelles** (sans aucune donnée de test) : `php spark db:seed DatabaseSeeder`. Il crée les rôles, permissions, groupes 1 à 5, types de congé, règle de congés, préavis, jours fériés, une organisation et un administrateur. Réglages facultatifs dans `.env` : `lexora.organizationName`, `lexora.adminEmail`, `lexora.adminPassword` (12 caractères min. ; sinon un mot de passe est généré et affiché).
+   Pour des **données de démonstration** à la place : `php spark db:seed DemoSeeder` (ne jamais lancer les deux sur la même base).
 7. Lancer `php spark serve --host 127.0.0.1 --port 8080`, puis ouvrir `http://127.0.0.1:8080`.
 
 ## Parcours livrés
@@ -16,7 +17,7 @@
 - **Modules juridiques et organisationnels** : bibliothèque juridique, chronologie, litiges, conciliation et décision de classification, conformité, notifications, apprentissage, journal d'audit, coffre-fort documentaire, organisations et gestion des accès.
 - Les routes applicatives sont authentifiées et les opérations sensibles contrôlent les permissions de l'organisation active. Les documents privés ne sont pas stockés dans `public/`.
 
-## Comptes de démonstration
+## Comptes de démonstration (DemoSeeder uniquement)
 Les seeders définissent le mot de passe de démonstration `Lexora@2026`. Comptes disponibles notamment : `rh@lexora.test`, `juriste@lexora.test` et `admin@lexora.test`. Changez ou supprimez ces identifiants avant tout déploiement exposé.
 
 ## Limites à valider avant production
@@ -25,3 +26,7 @@ Les seeders définissent le mot de passe de démonstration `Lexora@2026`. Compte
 - La signature de fin de contrat et les exports PDF ne sont pas disponibles. Les signatures de contrats/avenants horodatées et hachées ne prétendent pas établir, à elles seules, leur suffisance juridique.
 - Le schéma ne fournit pas de checklist d'intégration à l'embauche.
 - Vérifiez les permissions et comptes de démonstration, utilisez HTTPS, configurez les sauvegardes et testez les migrations sur une base de préproduction avant la mise en service.
+
+## Espace salarié et avenants
+- Un salarié se connecte avec un compte lié à sa fiche : depuis la fiche employé, « Créer l’accès de connexion ». Il voit alors son propre tableau de bord (solde de congés, groupe, contrat, demandes, éléments à signer) et un menu réduit.
+- Les avenants n’ont pas d’entrée de menu : ils se consultent et se créent depuis le contrat (« Avenants de ce contrat »). Un changement de poste, de salaire ou de groupe passe uniquement par un avenant signé des deux parties.
